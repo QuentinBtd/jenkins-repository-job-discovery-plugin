@@ -2,7 +2,7 @@ package io.jenkins.plugins.rjd.scm;
 
 import java.io.IOException;
 
-/** A classified SCM failure. Only {@link Kind#NOT_FOUND} of a file at a resolved revision is authoritative. */
+/** A classified SCM failure. A file absent at a resolved revision is not one: readers return null for it. */
 public class ScmReadException extends IOException {
     public enum Kind {
         BRANCH_NOT_FOUND,

@@ -16,7 +16,7 @@ jobs:
       - name: Fast checks
         run: prek run --all-files --show-diff-on-failure
       - name: Maven verify
-        run: mvn -B -ntp clean verify
+        run: mvn -B -ntp clean verify javadoc:javadoc # Javadoc: the release build fails on a broken {@link}
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
