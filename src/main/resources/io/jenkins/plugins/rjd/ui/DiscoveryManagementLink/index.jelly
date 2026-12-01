@@ -1,0 +1,200 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:i="jelly:fmt">
+  <l:layout title="Repository Job Discovery" permission="${app.ADMINISTER}" type="one-column">
+    <l:main-panel>
+      <style>
+        .rjd-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+        .rjd-row form { margin: 0; }
+        .rjd-section { margin: 2rem 0 0.75rem; }
+        .rjd-card { border: 1px solid var(--input-border, #ddd); border-radius: 0.75rem; padding: 1.25rem 1.5rem;
+          margin-bottom: 1rem; background: var(--card-background, transparent); }
+        .rjd-card__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem; }
+        .rjd-card__title { font-size: 1.15rem; font-weight: 600; margin: 0 0.5rem 0 0; }
+        .rjd-card__sub { color: var(--text-color-secondary); font-size: 0.85rem; margin-top: 0.25rem; word-break: break-all; }
+        .rjd-badge { display: inline-block; padding: 0.15rem 0.65rem; border-radius: 999px; font-size: 0.8rem;
+          font-weight: 600; white-space: nowrap; border: 1px solid currentColor; }
+        .rjd-badge--ok { color: var(--success-color, #138347); }
+        .rjd-badge--warning { color: var(--warning-color, #b45309); }
+        .rjd-badge--error { color: var(--error-color, #c41e3a); }
+        .rjd-badge--neutral { color: var(--text-color-secondary, #666); }
+        .rjd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem 1.5rem;
+          margin: 1rem 0; }
+        .rjd-stats dt { color: var(--text-color-secondary); font-size: 0.8rem; margin: 0; }
+        .rjd-stats dd { margin: 0.15rem 0 0; }
+        .rjd-chip { display: inline-block; font-size: 0.75rem; padding: 0.05rem 0.5rem; border-radius: 999px;
+          background: var(--button-background, rgba(0,0,0,0.06)); margin: 0 0.25rem 0.25rem 0; white-space: nowrap; }
+        .rjd-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; border-top: 1px solid var(--input-border, #ddd);
+          padding-top: 1rem; }
+        .rjd-repo { display: flex; gap: 0.5rem; margin-left: auto; flex: 1 1 20rem; max-width: 28rem; }
+        .rjd-repo .jenkins-input { flex: 1; min-width: 8rem; }
+        .rjd-repo button, .rjd-toolbar button { white-space: nowrap; }
+        .rjd-details { margin-top: 1rem; }
+        .rjd-details summary { cursor: pointer; font-weight: 600; }
+        .rjd-details ul { margin: 0.5rem 0; padding-left: 1.25rem; }
+        .rjd-details li { margin-bottom: 0.25rem; word-break: break-word; }
+        .rjd-repos code { margin-right: 0.5rem; }
+        .rjd-jobs td { vertical-align: middle; }
+        .rjd-muted { color: var(--text-color-secondary); font-size: 0.85rem; }
+      </style>
+      <l:app-bar title="Repository Job Discovery">
+        <div class="rjd-row">
+          <form method="post" action="scan">
+            <input type="hidden" name="dryRun" value="true"/>
+            <button class="jenkins-button"><l:icon src="symbol-search"/>Dry run all</button>
+          </form>
+          <form method="post" action="scan">
+            <button class="jenkins-button jenkins-button--primary"><l:icon src="symbol-play"/>Scan all</button>
+          </form>
+        </div>
+      </l:app-bar>
+      <st:adjunct includes="io.jenkins.plugins.rjd.ui.DiscoveryManagementLink.refresh"/>
+      <j:if test="${it.anyRunning}">
+        <div data-rjd-refresh="true" class="rjd-muted">A scan is in progress; this page updates automatically.</div>
+      </j:if>
+      <j:if test="${!it.config.enabled}">
+        <p class="jenkins-!-warning-color">Discovery is disabled globally (Manage Jenkins → System).</p>
+      </j:if>
+
+      <h2 class="rjd-section">Sources</h2>
+      <j:if test="${it.sources.isEmpty()}">
+        <p class="rjd-muted">No source configured. Add one in <a href="${rootURL}/manage/configure">Manage Jenkins → System</a>.</p>
+      </j:if>
+      <j:set var="latest" value="${it.latest()}"/><!-- one pass over the history per render -->
+      <j:forEach var="s" items="${it.sources}">
+        <j:set var="l" value="${it.latestOf(latest, s.name)}"/>
+        <j:set var="r" value="${l.last}"/>
+        <j:set var="ok" value="${l.ok}"/>
+        <j:set var="avail" value="${it.availability(s)}"/>
+        <j:set var="h" value="${it.health(s, avail, l.full)}"/>
+        <j:set var="n" value="${it.next(s)}"/>
+        <section class="rjd-card">
+          <div class="rjd-card__head">
+            <div>
+              <div class="rjd-row">
+                <h3 class="rjd-card__title">${s.name}</h3>
+                <span class="rjd-badge rjd-badge--${h[1]}">${h[0]}</span>
+              </div>
+              <div class="rjd-card__sub">${it.providerName(s)}<j:if test="${s.url != null}">&#160;· ${s.url}</j:if> · ${s.repositories.mode}</div>
+            </div>
+          </div>
+          <j:if test="${avail != null}"><p class="jenkins-!-error-color">${avail}</p></j:if>
+
+          <dl class="rjd-stats">
+            <div><dt>Last scan</dt><dd>
+              <j:choose>
+                <j:when test="${r != null}"><i:formatDate value="${r.finishedDate}" type="both" dateStyle="short" timeStyle="short"/>
+                  <div class="rjd-muted">${r.dryRun ? 'dry run · ' : ''}${r.scope == null ? '' : r.scope + ' only · '}${r.repositories} repositories · ${r.durationMillis} ms</div></j:when>
+                <j:otherwise>—</j:otherwise>
+              </j:choose></dd></div>
+            <div><dt>Last success</dt><dd>
+              <j:choose>
+                <j:when test="${ok != null}"><i:formatDate value="${ok.finishedDate}" type="both" dateStyle="short" timeStyle="short"/></j:when>
+                <j:otherwise>—</j:otherwise>
+              </j:choose></dd></div>
+            <div><dt>Next scan</dt><dd>
+              <j:choose>
+                <j:when test="${n != null}"><i:formatDate value="${n.time}" type="both" dateStyle="short" timeStyle="short"/></j:when>
+                <j:otherwise>—</j:otherwise>
+              </j:choose></dd></div>
+            <div><dt>Last plan</dt><dd>
+              <j:choose>
+                <j:when test="${r != null and !r.counts.isEmpty()}">
+                  <j:forEach var="c" items="${r.counts.entrySet()}"><span class="rjd-chip">${c.key} ${c.value}</span></j:forEach>
+                </j:when>
+                <j:otherwise>—</j:otherwise>
+              </j:choose></dd></div>
+          </dl>
+
+          <div class="rjd-toolbar">
+            <form method="post" action="scan"><input type="hidden" name="source" value="${s.name}"/>
+              <button class="jenkins-button">Scan</button></form>
+            <form method="post" action="scan"><input type="hidden" name="source" value="${s.name}"/>
+              <input type="hidden" name="dryRun" value="true"/>
+              <button class="jenkins-button">Dry run</button></form>
+            <form method="post" action="preview"><input type="hidden" name="source" value="${s.name}"/>
+              <button class="jenkins-button jenkins-button--tertiary">Preview filter</button></form>
+            <form method="post" action="scan" class="rjd-repo"><input type="hidden" name="source" value="${s.name}"/>
+              <input name="repository" placeholder="group/project" class="jenkins-input" aria-label="Repository to scan" required="required"/>
+              <button class="jenkins-button">Scan repository</button></form>
+          </div>
+
+          <j:set var="pv" value="${it.previewRecord(s.name)}"/>
+          <j:if test="${pv != null}">
+            <details class="rjd-details rjd-repos" open="open">
+              <summary>Selected repositories (${pv.repositories()})</summary>
+              <p><j:forEach var="x" items="${pv.lines()}"><code>${x}</code></j:forEach></p>
+              <j:if test="${pv.repositories() > it.previewNames}"><p class="rjd-muted">displaying ${it.previewNames} of ${pv.repositories()}</p></j:if>
+            </details>
+          </j:if>
+          <j:if test="${r != null and !r.errors.isEmpty()}">
+            <details class="rjd-details" open="open">
+              <summary class="jenkins-!-error-color">Errors (${r.errors.size() + r.errorsOmitted})</summary>
+              <ul><j:forEach var="e" items="${r.errors}"><li>${e}</li></j:forEach>
+                <j:if test="${r.errorsOmitted > 0}"><li class="rjd-muted">… ${r.errorsOmitted} more not kept</li></j:if></ul>
+            </details>
+          </j:if>
+          <j:if test="${r != null and r.dryRun and r.outcome == 'SUCCESS' and r.actions.isEmpty()}">
+            <p class="rjd-details rjd-muted">Dry run: no changes planned.</p>
+          </j:if>
+          <j:if test="${r != null and r.dryRun and r.outcome != 'SUCCESS' and r.outcome != 'PARTIAL' and r.errors.isEmpty()}">
+            <p class="rjd-details jenkins-!-warning-color">Dry run not completed (${r.outcome}): nothing was planned.</p>
+          </j:if>
+          <j:if test="${r != null and !r.actions.isEmpty()}">
+            <details class="rjd-details" open="${r.dryRun ? 'open' : null}">
+              <summary>${r.dryRun ? 'Dry-run plan' : 'Plan'} (${r.actionsCount})</summary>
+              <ul><j:forEach var="a" items="${r.actions}"><li><code>${a}</code></li></j:forEach></ul>
+            </details>
+          </j:if>
+          <j:if test="${r != null and !r.warnings.isEmpty()}">
+            <details class="rjd-details">
+              <summary class="jenkins-!-warning-color">Warnings (${r.warnings.size() + r.warningsOmitted})</summary>
+              <ul><j:forEach var="w" items="${r.warnings}"><li>${w}</li></j:forEach>
+                <j:if test="${r.warningsOmitted > 0}"><li class="rjd-muted">… ${r.warningsOmitted} more not kept</li></j:if></ul>
+            </details>
+          </j:if>
+        </section>
+      </j:forEach>
+
+      <h2 class="rjd-section">Managed jobs</h2>
+      <j:set var="managedJobs" value="${it.managedJobs}"/><!-- one walk of the job inventory per render -->
+      <j:choose>
+        <j:when test="${managedJobs.isEmpty()}">
+          <p class="rjd-muted">No managed jobs yet.</p>
+        </j:when>
+        <j:otherwise>
+          <table class="jenkins-table jenkins-table--small rjd-jobs">
+            <thead><tr><th>Job</th><th>Source / repository</th><th>Branch</th><th>Revision</th><th>State</th><th>Post-sync</th><th></th></tr></thead>
+            <tbody>
+              <j:forEach var="j" items="${managedJobs}">
+                <j:set var="p" value="${it.prop(j)}"/>
+                <tr>
+                  <td><a href="${rootURL}/${j.url}">${j.fullDisplayName}</a><div class="rjd-muted">${j.fullName}</div></td>
+                  <td>${p.source}<div class="rjd-muted">${p.repository}</div></td>
+                  <td>${p.branch}<div class="rjd-muted">${p.scriptPath}</div></td>
+                  <td><code>${it.shortRev(p.executionRevision)}</code></td>
+                  <td><j:choose>
+                    <j:when test="${p.orphaned}"><span class="rjd-badge rjd-badge--warning">Orphan</span></j:when>
+                    <j:when test="${j.disabled and p.disabledByPlugin}"><span class="rjd-badge rjd-badge--neutral" title="${p.disabledReason}">Disabled</span></j:when>
+                    <j:when test="${j.disabled}"><span class="rjd-badge rjd-badge--neutral">Disabled manually</span></j:when>
+                    <j:otherwise><span class="rjd-badge rjd-badge--ok">Active</span></j:otherwise></j:choose></td>
+                  <td class="rjd-muted">${p.postSync}</td>
+                  <td><div class="rjd-row" style="justify-content: flex-end; flex-wrap: nowrap">
+                    <form method="post" action="postSync"><input type="hidden" name="item" value="${j.fullName}"/>
+                      <button class="jenkins-button jenkins-button--tertiary" style="white-space: nowrap">Post-sync build</button></form>
+                    <j:if test="${p.postSync != null and p.postSync.retryable()}">
+                      <form method="post" action="postSync"><input type="hidden" name="item" value="${j.fullName}"/>
+                        <input type="hidden" name="retry" value="true"/>
+                        <input type="hidden" name="intent" value="${p.postSync.intentId}"/>
+                        <input type="hidden" name="attempt" value="${p.postSync.requestId}"/>
+                        <button class="jenkins-button jenkins-button--tertiary">Retry</button></form>
+                    </j:if>
+                  </div></td>
+                </tr>
+              </j:forEach>
+            </tbody>
+          </table>
+        </j:otherwise>
+      </j:choose>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

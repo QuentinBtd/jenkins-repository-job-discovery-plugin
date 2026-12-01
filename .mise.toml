@@ -1,0 +1,20 @@
+[tools]
+java = "temurin-21.0.12+8.0.LTS"
+maven = "3.9.16"
+prek = "0.5.11"
+
+[tasks.build]
+description = "Build the HPI (tests and static checks included)"
+run = "mvn -B -ntp clean verify"
+
+[tasks.package]
+description = "Build the HPI quickly, without tests and SpotBugs"
+run = "mvn -B -ntp clean package -DskipTests -Dspotbugs.skip=true"
+
+[tasks.run]
+description = "Start a local Jenkins with the plugin on http://localhost:8080/jenkins"
+run = "mvn -B -ntp hpi:run"
+
+[tasks.check]
+description = "Fast pre-commit checks"
+run = "prek run --all-files"

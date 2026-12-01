@@ -1,0 +1,5 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Discovers repositories that opt in through a versioned YAML file and reconciles native folders and
+  "Pipeline script from SCM" jobs.
+</div>

@@ -1,0 +1,11 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <f:entry field="cron" title="Schedule (cron)"
+           description="Jenkins cron syntax; H is hashed by source name. Default: H/15 * * * *."><f:textbox/></f:entry>
+  <f:entry field="parallelism" title="Parallelism"
+           description="Repositories read at the same time, 1 to 64. Default: 5."><f:textbox/></f:entry>
+  <f:entry field="timeoutSeconds" title="Timeout per repository (seconds)"
+           description="A repository read that takes longer is reported, and its jobs are left as they are. Default: 60."><f:textbox/></f:entry>
+  <f:entry field="maxFiles" title="Max entries per traversal"
+           description="Files and folders a discovery pattern may visit in one repository before the read fails. Default: 2000."><f:textbox/></f:entry>
+</j:jelly>

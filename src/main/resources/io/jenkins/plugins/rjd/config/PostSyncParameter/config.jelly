@@ -1,0 +1,6 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <f:entry field="name" title="Name"><f:textbox/></f:entry>
+  <f:entry field="value" title="Value"><f:textbox/></f:entry>
+  <f:entry><div align="right"><f:repeatableDeleteButton/></div></f:entry>
+</j:jelly>

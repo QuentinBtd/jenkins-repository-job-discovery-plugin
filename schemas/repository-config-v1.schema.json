@@ -1,0 +1,502 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/QuentinBtd/jenkins-repository-job-discovery-plugin/schemas/repository-config-v1.schema.json",
+  "title": "Repository Job Discovery manifest (version 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "defaults": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/defaults"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "folders": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/folder"
+      },
+      "maxItems": 500
+    }
+  },
+  "$defs": {
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxAttempts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10
+        },
+        "delay": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "Seconds"
+        }
+      }
+    },
+    "postSync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "events": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "enum": [
+              "created",
+              "jenkinsfileChanged",
+              "configurationChanged",
+              "watchedFilesChanged",
+              "repositoryChanged",
+              "manual",
+              "CREATED",
+              "JENKINSFILE_CHANGED",
+              "CONFIGURATION_CHANGED",
+              "WATCHED_FILES_CHANGED",
+              "REPOSITORY_CHANGED",
+              "MANUAL"
+            ]
+          },
+          "maxItems": 500
+        },
+        "parameters": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "boolean",
+              "string",
+              "number"
+            ]
+          }
+        },
+        "quietPeriod": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 86400
+        },
+        "retry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/retry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^(?!refs/)(?!HEAD$)(?![-/])(?!.*/$)(?!.*\\.$)(?!.*\\.\\.)(?!.*//)(?!.*@\\{)(?!(?:.*/)?\\.)(?!.*\\.lock(?:/|$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+$",
+          "description": "Short branch name (slashes allowed), without refs/heads/."
+        },
+        "lightweight": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "watchPaths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+        "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*([^/]\\*\\*|\\*\\*[^/]))(?!(.*\\*\\*){9})[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+            "description": "Repository-relative Ant glob: * and ? within a segment, ** across segments."
+          },
+          "maxItems": 500
+        },
+        "postSync": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/postSync"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "scriptPath"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?$"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        },
+        "scriptPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256,
+          "description": "May use ${name}, ${repository}, ${parentDirectory}, ${fileName}, ${branch}."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^(?!refs/)(?!HEAD$)(?![-/])(?!.*/$)(?!.*\\.$)(?!.*\\.\\.)(?!.*//)(?!.*@\\{)(?!(?:.*/)?\\.)(?!.*\\.lock(?:/|$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+$",
+          "description": "Short branch name (slashes allowed), without refs/heads/."
+        },
+        "lightweight": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "watchPaths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+        "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*([^/]\\*\\*|\\*\\*[^/]))(?!(.*\\*\\*){9})[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+            "description": "Repository-relative Ant glob: * and ? within a segment, ** across segments."
+          },
+          "maxItems": 500
+        },
+        "postSync": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/postSync"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "override": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256,
+          "description": "May use ${name}, ${repository}, ${parentDirectory}, ${fileName}, ${branch}."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^(?!refs/)(?!HEAD$)(?![-/])(?!.*/$)(?!.*\\.$)(?!.*\\.\\.)(?!.*//)(?!.*@\\{)(?!(?:.*/)?\\.)(?!.*\\.lock(?:/|$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+$",
+          "description": "Short branch name (slashes allowed), without refs/heads/."
+        },
+        "lightweight": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "watchPaths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+        "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*([^/]\\*\\*|\\*\\*[^/]))(?!(.*\\*\\*){9})[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+            "description": "Repository-relative Ant glob: * and ? within a segment, ** across segments."
+          },
+          "maxItems": 500
+        },
+        "postSync": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/postSync"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pattern"
+      ],
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*([^/]\\*\\*|\\*\\*[^/]))(?!(.*\\*\\*){9})[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+          "description": "Repository-relative Ant glob: * and ? within a segment, ** across segments."
+        },
+        "discoveryBranch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^(?!refs/)(?!HEAD$)(?![-/])(?!.*/$)(?!.*\\.$)(?!.*\\.\\.)(?!.*//)(?!.*@\\{)(?!(?:.*/)?\\.)(?!.*\\.lock(?:/|$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+$",
+          "description": "Short branch name (slashes allowed), without refs/heads/."
+        },
+        "nameStrategy": {
+          "enum": [
+            "parentDirectory",
+            null
+          ]
+        },
+        "configFile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "overrides": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/override"
+          }
+        },
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256,
+          "description": "May use ${name}, ${repository}, ${parentDirectory}, ${fileName}, ${branch}."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^(?!refs/)(?!HEAD$)(?![-/])(?!.*/$)(?!.*\\.$)(?!.*\\.\\.)(?!.*//)(?!.*@\\{)(?!(?:.*/)?\\.)(?!.*\\.lock(?:/|$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+$",
+          "description": "Short branch name (slashes allowed), without refs/heads/."
+        },
+        "lightweight": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "watchPaths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+        "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*([^/]\\*\\*|\\*\\*[^/]))(?!(.*\\*\\*){9})[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+            "description": "Repository-relative Ant glob: * and ? within a segment, ** across segments."
+          },
+          "maxItems": 500
+        },
+        "postSync": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/postSync"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "folder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?(/[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?)*$"
+        },
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "pipelines": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/pipeline"
+          },
+          "maxItems": 500
+        },
+        "discovery": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/rule"
+          },
+          "maxItems": 500
+        }
+      }
+    }
+  }
+}

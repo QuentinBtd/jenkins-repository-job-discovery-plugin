@@ -1,0 +1,13 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <f:entry field="configPath" title="Manifest path"
+           description="Path of the manifest in each repository. Default: .jenkins/config.yaml."><f:textbox/></f:entry>
+  <f:entry field="configBranch" title="Configuration branch"
+           description="Branch the manifest is read from. Required here or in the defaults: the plugin never guesses the default branch."><f:textbox/></f:entry>
+  <r:choice field="lightweight" title="Lightweight checkout" value="${instance.lightweight}" options="true,false"
+            description="Generated jobs read the Jenkinsfile without a full checkout. Default: true; a repository can override it."/>
+  <f:optionalProperty field="scan" title="Scan schedule and limits"/>
+  <f:optionalProperty field="reconciliation" title="Reconciliation policy"/>
+  <f:optionalProperty field="postSync" title="Post-sync builds"/>
+  <f:optionalProperty field="trust" title="Trust"/>
+</j:jelly>

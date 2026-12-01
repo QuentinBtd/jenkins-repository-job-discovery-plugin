@@ -1,0 +1,31 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:f="/lib/form">
+  <st:documentation>
+    A list of strings edited as one value per line.
+    <st:attribute name="field" use="required"/>
+    <st:attribute name="title" use="required"/>
+    <st:attribute name="value"/>
+    <st:attribute name="description"/>
+    <st:attribute name="explicit">
+      If true, the list is nullable: an "Override" checkbox distinguishes "inherit" (unchecked) from
+      "exactly these values" (checked), where an empty list means none.
+    </st:attribute>
+  </st:documentation>
+  <j:set var="text" value=""/>
+  <j:if test="${attrs.value != null}">
+    <j:invokeStatic var="text" className="java.lang.String" method="join">
+      <j:arg type="java.lang.CharSequence" value="&#10;"/>
+      <j:arg type="java.lang.Iterable" value="${attrs.value}"/>
+    </j:invokeStatic>
+  </j:if>
+  <f:entry title="${attrs.title}" description="${attrs.description}">
+    <j:if test="${attrs.explicit}">
+      <j:set var="cbid" value="${h.generateId()}"/>
+      <span class="jenkins-checkbox">
+        <input type="checkbox" id="${cbid}" name="${attrs.field}_override" checked="${attrs.value != null ? 'checked' : null}"/>
+        <label for="${cbid}">Override (checked with no lines = none)</label>
+      </span>
+    </j:if>
+    <textarea name="${attrs.field}" class="jenkins-input" rows="3">${text}</textarea>
+  </f:entry>
+</j:jelly>

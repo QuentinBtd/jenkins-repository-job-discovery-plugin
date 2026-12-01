@@ -1,0 +1,11 @@
+// On the 'develop' branch in the example: the manifest lives on 'master', the job runs from 'develop'.
+pipeline {
+    agent any
+    stages {
+        stage('Deploy') {
+            steps {
+                echo 'deploying'
+            }
+        }
+    }
+}

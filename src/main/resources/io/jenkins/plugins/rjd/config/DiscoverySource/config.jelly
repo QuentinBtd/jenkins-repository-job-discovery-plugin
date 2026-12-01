@@ -1,0 +1,46 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:f="/lib/form" xmlns:c="/lib/credentials" xmlns:r="/lib/rjd">
+  <f:entry field="name" title="Name"><f:textbox/></f:entry>
+  <!-- Fields wrapped in .rjd-for are shown only for the providers listed in data-providers. -->
+  <st:adjunct includes="io.jenkins.plugins.rjd.config.DiscoverySource.providers"/>
+  <f:entry field="type" title="Provider"><f:select clazz="rjd-source-type"/></f:entry>
+  <f:entry field="enabled" title="Enabled"><f:checkbox default="true"/></f:entry>
+  <div class="rjd-for" data-providers="gerrit,github,gitlab,bitbucket,gitea">
+    <f:entry field="url" title="Server URL" description="Web base URL of the server, e.g. https://gerrit.example.com"><f:textbox/></f:entry>
+  </div>
+  <div class="rjd-for" data-providers="github,gitea,bitbucket">
+    <f:entry field="organization" title="Organization"><f:textbox/></f:entry>
+  </div>
+  <div class="rjd-for" data-providers="gitlab">
+    <f:entry field="group" title="Group"><f:textbox/></f:entry>
+  </div>
+  <f:entry field="credentialsId" title="Discovery credentials" description="Used to list repositories and read the manifests.">
+    <c:select/>
+  </f:entry>
+  <div class="rjd-for" data-providers="gerrit">
+    <f:validateButton title="Test connection" progress="Testing…" method="testConnection" with="type,url,credentialsId"/>
+  </div>
+  <f:entry field="checkoutCredentialsId" title="Checkout credentials" description="Bound into the generated jobs (e.g. SSH). Empty: same as discovery.">
+    <c:select/>
+  </f:entry>
+  <f:entry field="checkoutUrlTemplate" title="Checkout URL template" description="Optional, e.g. ssh://jenkins@host:29418/$${repository}. Empty: the discovery URL."><f:textbox/></f:entry>
+  <f:property field="repositories"/>
+  <div class="rjd-for" data-providers="git">
+    <f:entry title="Git remotes" description="Repositories to scan, with their Git URL: plain Git has no repository listing.">
+      <f:repeatableProperty field="remotes" add="Add remote" minimum="0"/>
+    </f:entry>
+  </div>
+  <f:advanced title="Overrides of the defaults">
+  <f:entry field="configPath" title="Manifest path"
+           description="Path of the manifest in each repository. Default: .jenkins/config.yaml."><f:textbox/></f:entry>
+  <f:entry field="configBranch" title="Configuration branch"
+           description="Branch the manifest is read from. Required here or in the defaults: the plugin never guesses the default branch."><f:textbox/></f:entry>
+  <r:choice field="lightweight" title="Lightweight checkout" value="${instance.lightweight}" options="true,false"
+            description="Generated jobs read the Jenkinsfile without a full checkout. Default: true; a repository can override it."/>
+  <f:optionalProperty field="scan" title="Scan schedule and limits"/>
+  <f:optionalProperty field="reconciliation" title="Reconciliation policy"/>
+  <f:optionalProperty field="postSync" title="Post-sync builds"/>
+  <f:optionalProperty field="trust" title="Trust"/>
+  </f:advanced>
+  <f:entry><div align="right"><f:repeatableDeleteButton value="Delete source"/></div></f:entry>
+</j:jelly>

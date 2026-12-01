@@ -1,0 +1,7 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <f:entry field="maxAttempts" title="Max attempts"
+           description="Attempts of a failed automatic build, the first one included. Default: 1 (no retry)."><f:textbox/></f:entry>
+  <f:entry field="delay" title="Delay (seconds)"
+           description="Minimum wait after a failure before the next attempt. Default: 60."><f:textbox/></f:entry>
+</j:jelly>

@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../schemas/repository-config-v1.schema.json
+version: 1
+defaults:
+  lightweight: true
+folders:
+  - path: example
+    displayName: "📁 Example"
+    description: "Example pipelines"
+    pipelines:
+      - name: deploy
+        displayName: "🚀 Deploy"
+        branch: develop
+        scriptPath: ".jenkins/pipelines/deploy/Jenkinsfile"
+  - path: team_run
+    displayName: "🛠️ Team RUN"
+  - path: team_run/jenkins
+    displayName: "📁 Jenkins"
+    discovery:
+      - pattern: ".jenkins/pipelines/**/pipeline.Jenkinsfile"
+        discoveryBranch: master
+        nameStrategy: parentDirectory
+        displayName: "🔧 ${name}"
+        configFile: config.yaml
+        overrides:
+          renovate:
+            displayName: "🤖 Renovate"
+          backup:
+            displayName: "💾 Backup"
+            branch: develop
+          legacy:
+            disabled: true

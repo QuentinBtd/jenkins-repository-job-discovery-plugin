@@ -1,0 +1,13 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <r:choice field="enabled" title="Enabled" value="${instance.enabled}" options="true,false"
+            description="Build a job after a scan changes it. Default: false. Builds also need Trust: allow automatic post-sync builds."/>
+  <r:lines field="events" title="Events" value="${instance.events}" explicit="true"
+           description="Changes that trigger a build, one per line: created, jenkinsfileChanged, configurationChanged, watchedFilesChanged, repositoryChanged, manual. Default: the first four."/>
+  <f:entry field="quietPeriod" title="Quiet period (seconds)"
+           description="Wait before the build starts, so that changes close together give one build. Default: 0."><f:textbox/></f:entry>
+  <f:entry title="Parameters" description="Build parameters. A definition the job lacks is added for its first build, until the Jenkinsfile declares its own.">
+    <f:repeatableProperty field="parameters" add="Add parameter" minimum="0"/>
+  </f:entry>
+  <f:optionalProperty field="retry" title="Retry"/>
+</j:jelly>
