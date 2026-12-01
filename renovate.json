@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommitsDisabled"],
+  "enabledManagers": ["maven", "maven-wrapper", "github-actions", "mise", "pre-commit"],
+  "pre-commit": { "enabled": true },
+  "packageRules": [
+    {
+      "description": "Jenkins core baseline and BOM line are chosen deliberately; see docs/development.md",
+      "matchPackageNames": ["org.jenkins-ci.main:jenkins-core", "io.jenkins.tools.bom:bom-2.555.x"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "pinDigests": true
+    }
+  ]
+}

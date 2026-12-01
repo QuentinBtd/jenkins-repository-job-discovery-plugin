@@ -1,0 +1,23 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:f="/lib/form">
+  <st:documentation>
+    Optional choice whose empty value means "inherit".
+    <st:attribute name="field" use="required"/>
+    <st:attribute name="title" use="required"/>
+    <st:attribute name="value"/>
+    <st:attribute name="options" use="required">comma-separated values</st:attribute>
+    <st:attribute name="inherit">label of the empty option, default "(inherit)"</st:attribute>
+    <st:attribute name="description"/>
+  </st:documentation>
+  <j:set var="cur" value="${attrs.value == null ? '' : attrs.value.toString()}"/>
+  <f:entry title="${attrs.title}" description="${attrs.description}">
+    <div class="jenkins-select">
+      <select name="${attrs.field}" class="jenkins-select__input">
+        <option value="">${attrs.inherit ?: '(inherit)'}</option>
+        <j:forEach var="o" items="${attrs.options.split(',')}">
+          <option value="${o}" selected="${o == cur ? 'selected' : null}">${o}</option>
+        </j:forEach>
+      </select>
+    </div>
+  </f:entry>
+</j:jelly>

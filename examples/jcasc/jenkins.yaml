@@ -1,0 +1,65 @@
+# Executable JCasC example. Differences from the proposed v1 contract are documented in docs/configuration.md:
+#  - postSync.parameters is a list of {name, value} (JCasC cannot bind free-form maps)
+#  - trust is explicit; automatic builds are off unless trust.allowAutomaticBuilds is true
+unclassified:
+  repositoryJobDiscovery:
+    enabled: true
+    defaults:
+      configPath: ".jenkins/config.yaml"
+      lightweight: true
+      scan:
+        cron: "H/15 * * * *"
+        parallelism: 5
+        timeoutSeconds: 60
+      reconciliation:
+        adoptionPolicy: NEVER
+        driftPolicy: RECONCILE
+        orphanedJobAction: DISABLE
+        orphanedFolderAction: KEEP
+      trust:
+        allowAutomaticBuilds: false
+        trustedBranches: ["master", "main"]
+        destinations: ["**"]
+    sources:
+      - name: internal-gerrit
+        type: gerrit
+        url: "https://gerrit.example.com"
+        credentialsId: gerrit-http-jenkins
+        checkoutCredentialsId: gerrit-ssh-jenkins
+        checkoutUrlTemplate: "ssh://jenkins@gerrit.example.com:29418/^${repository}"
+        configBranch: master
+        repositories:
+          mode: ALL
+          excludes: ["td-archive-*", "**/archive/**"]
+        trust:
+          allowAutomaticBuilds: true
+          trustedBranches: ["master", "develop"]
+          destinations: ["example/**", "team_run/**"]
+        postSync:
+          enabled: true
+          events: [created, jenkinsfileChanged, configurationChanged, watchedFilesChanged]
+          parameters:
+            - name: updatePipelineOnly
+              value: "true"
+      - name: legacy-gerrit
+        type: gerrit
+        url: "https://legacy.example.com"
+        credentialsId: legacy-gerrit
+        configBranch: master
+        repositories:
+          mode: EXPLICIT
+          includes: [project-a, project-b]
+        scan:
+          cron: "H * * * *"
+        postSync:
+          enabled: false
+      - name: local-git
+        type: git
+        credentialsId: git-https
+        configBranch: main
+        repositories:
+          mode: ANT
+          includes: ["tools/**"]
+        remotes:
+          - repository: tools/ci
+            remote: "https://git.example.com/tools/ci.git"

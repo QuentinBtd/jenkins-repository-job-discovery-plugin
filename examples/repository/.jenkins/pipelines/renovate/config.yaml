@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../../schemas/local-config-v1.schema.json
+displayName: Renovate
+description: Automated dependency updates
+watchPaths:
+  - ".jenkins/pipelines/renovate/**"
+  - ".jenkins/shared/**"
+postSync:
+  parameters:
+    updatePipelineOnly: true

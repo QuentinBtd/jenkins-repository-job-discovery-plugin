@@ -1,0 +1,9 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <r:choice field="allowAutomaticBuilds" title="Allow automatic post-sync builds" value="${instance.allowAutomaticBuilds}" options="true,false"
+            description="Whether post-sync builds may start at all for this source. Default: false. Repository content can never turn this on."/>
+  <r:lines field="trustedBranches" title="Trusted branches (Ant globs)" value="${instance.trustedBranches}" explicit="true"
+           description="Automatic builds run only when both the manifest branch and the build branch match one of these. Default: none."/>
+  <r:lines field="destinations" title="Allowed destinations (Ant globs over item paths)" value="${instance.destinations}" explicit="true"
+           description="Where this source may create and manage folders and jobs, e.g. team/**. Default: ** (anywhere): restrict it in production."/>
+</j:jelly>

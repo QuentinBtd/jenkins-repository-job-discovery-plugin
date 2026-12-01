@@ -1,0 +1,31 @@
+# Fast local checks, run with `prek run --all-files` (installed via mise). CI runs the same through Maven + prek.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+        exclude: ^examples/jcasc/
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.39.0
+    hooks:
+      - id: check-jsonschema
+        name: validate repository manifests
+        files: (^|/)\.jenkins/config\.yaml$
+        args: [--schemafile, schemas/repository-config-v1.schema.json]
+      - id: check-jsonschema
+        name: validate adjacent pipeline configs
+        files: ^examples/repository/\.jenkins/pipelines/.*/config\.yaml$
+        args: [--schemafile, schemas/local-config-v1.schema.json]
+      - id: check-github-workflows
+  - repo: local
+    hooks:
+      - id: spotless
+        name: spotless (Java formatting)
+        entry: mvn -B -ntp -q spotless:check
+        language: system
+        files: \.java$
+        pass_filenames: false

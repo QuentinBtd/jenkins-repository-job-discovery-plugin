@@ -1,0 +1,28 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # the release-style version is computed from full Git history
+      - uses: jdx/mise-action@v5.3.0
+      - name: Fast checks
+        run: prek run --all-files --show-diff-on-failure
+      - name: Maven verify
+        run: mvn -B -ntp clean verify
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: test-reports
+          path: target/surefire-reports/
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: repository-job-discovery-hpi
+          path: target/*.hpi

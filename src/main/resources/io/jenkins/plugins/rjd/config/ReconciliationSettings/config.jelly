@@ -1,0 +1,19 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <r:choice field="adoptionPolicy" title="Adoption policy" value="${instance.adoptionPolicy}" options="NEVER,MATCH_SCM,EXPLICIT"
+            description="An existing job the plugin does not own, at a declared path. NEVER: report a conflict (default). MATCH_SCM: take it over when its remote, branch and script path already match. EXPLICIT: take over only the items listed below."/>
+  <r:choice field="driftPolicy" title="Drift policy" value="${instance.driftPolicy}" options="IGNORE,REPORT,RECONCILE"
+            description="Manual edits of what the plugin owns (checkout, display name, description, its own disables). IGNORE: keep them. REPORT: keep them and show them in the scan. RECONCILE: rewrite them (default)."/>
+  <r:choice field="orphanedJobAction" title="Orphaned jobs" value="${instance.orphanedJobAction}" options="KEEP,DISABLE,DELETE"
+            description="A job whose declaration was removed. KEEP, DISABLE (default) or DELETE; a running or queued job is never deleted."/>
+  <r:choice field="orphanedFolderAction" title="Orphaned folders" value="${instance.orphanedFolderAction}" options="KEEP"
+            description="A folder no repository declares any more. Only KEEP for now."/>
+  <f:entry title="Explicit adoptions" description="With EXPLICIT: each existing item to take over, and the repository that will own it.">
+    <j:set var="cbid" value="${h.generateId()}"/>
+    <span class="jenkins-checkbox">
+      <input type="checkbox" id="${cbid}" name="adoptions_override" checked="${instance.adoptions != null ? 'checked' : null}"/>
+      <label for="${cbid}">Set here (checked with no rows = adopt nothing; unchecked with no rows = inherit)</label>
+    </span>
+    <f:repeatableProperty field="adoptions" add="Add adoption" minimum="0"/>
+  </f:entry>
+</j:jelly>

@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/QuentinBtd/jenkins-repository-job-discovery-plugin/schemas/local-config-v1.schema.json",
+  "title": "Repository Job Discovery adjacent pipeline config (version 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "displayName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "May use ${name}, ${repository}, ${parentDirectory}, ${fileName}, ${branch}."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4096
+    },
+    "branch": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?!refs/)(?!HEAD$)(?![-/])(?!.*/$)(?!.*\\.$)(?!.*\\.\\.)(?!.*//)(?!.*@\\{)(?!(?:.*/)?\\.)(?!.*\\.lock(?:/|$))[^\\x00-\\x20\\x7f~^:?*\\[\\\\]+$",
+      "description": "Short branch name (slashes allowed), without refs/heads/."
+    },
+    "lightweight": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "disabled": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "watchPaths": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512,
+        "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*([^/]\\*\\*|\\*\\*[^/]))(?!(.*\\*\\*){9})[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+        "description": "Repository-relative Ant glob: * and ? within a segment, ** across segments."
+      },
+      "maxItems": 500
+    },
+    "postSync": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/postSync"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "postSync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "events": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "enum": [
+              "created",
+              "jenkinsfileChanged",
+              "configurationChanged",
+              "watchedFilesChanged",
+              "repositoryChanged",
+              "manual",
+              "CREATED",
+              "JENKINSFILE_CHANGED",
+              "CONFIGURATION_CHANGED",
+              "WATCHED_FILES_CHANGED",
+              "REPOSITORY_CHANGED",
+              "MANUAL"
+            ]
+          },
+          "maxItems": 500
+        },
+        "parameters": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "boolean",
+              "string",
+              "number"
+            ]
+          }
+        },
+        "quietPeriod": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 86400
+        },
+        "retry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/retry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxAttempts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10
+        },
+        "delay": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "Seconds"
+        }
+      }
+    }
+  }
+}

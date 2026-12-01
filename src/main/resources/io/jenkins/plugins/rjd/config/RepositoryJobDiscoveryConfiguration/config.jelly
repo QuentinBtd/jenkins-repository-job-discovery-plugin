@@ -1,0 +1,17 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:r="/lib/rjd">
+  <f:section title="Repository Job Discovery">
+    <f:entry field="enabled" title="Enable discovery and reconciliation">
+      <f:checkbox default="true"/>
+    </f:entry>
+    <f:entry>
+      Also configurable as code under <code>unclassified.repositoryJobDiscovery</code>.
+      Empty fields inherit from the defaults.
+      <a href="${rootURL}/manage/repository-job-discovery/">Status, preview and dry run</a>
+    </f:entry>
+    <f:optionalProperty field="defaults" title="Defaults for all sources"/>
+    <f:entry title="Sources">
+      <f:repeatableProperty field="sources" add="Add source" minimum="0" header="Source"/>
+    </f:entry>
+  </f:section>
+</j:jelly>
