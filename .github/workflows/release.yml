@@ -1,0 +1,27 @@
+name: Release
+# Manual: Actions > Release > Run workflow. Builds main with the release version and attaches the HPI.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and its tag
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # the version (1.<depth>.v<sha>) is computed from full Git history
+      - uses: jdx/mise-action@v5.3.0
+      - name: Version
+        id: version
+        run: echo "value=$(mvn -B -ntp -q -Dset.changelist help:evaluate -Dexpression=project.version -DforceStdout)" >> "$GITHUB_OUTPUT"
+      - name: Maven verify
+        run: mvn -B -ntp -Dset.changelist clean verify
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: gh release create "$VERSION" target/repository-job-discovery.hpi --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
