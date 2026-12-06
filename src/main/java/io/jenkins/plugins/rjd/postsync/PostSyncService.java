@@ -385,7 +385,22 @@ public final class PostSyncService {
                 item = queuedAttempt(Queue.getInstance().getItems(job), st); // queued after that view was taken
             }
             if (item != null) {
-                if (st.queueId != item.getId() || st.status != PostSyncState.Status.QUEUED) {
+                // an automatic retry (it carries an approval) saved before automatic replays stopped inheriting an
+                // operator's "manual": otherwise post-sync turned off or an orphan would leave it queued
+                boolean inheritedManual = st.reasons != null
+                        && st.reasons.contains(io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL.id())
+                        && item.getCauses().stream()
+                                .anyMatch(c -> c instanceof RepositorySyncCause r
+                                        && r.getApproved() != null
+                                        && matches(List.of(c), st));
+                if (inheritedManual) {
+                    st.reasons = st.reasons.stream()
+                            .filter(r -> !io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL
+                                    .id()
+                                    .equals(r))
+                            .toList();
+                }
+                if (inheritedManual || st.queueId != item.getId() || st.status != PostSyncState.Status.QUEUED) {
                     st.queueId = item.getId();
                     st.status = PostSyncState.Status.QUEUED;
                     return true;

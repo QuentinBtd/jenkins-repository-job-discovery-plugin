@@ -176,6 +176,11 @@ class PostSyncRetryTest extends LocalSourceTestBase {
             ScanRecord r = ScanService.scan("local", null, false, "test");
             assertEquals(1L, r.counts.get("POST_SYNC_RETRY"), r.actions.toString());
             assertFalse(prop.postSync.reasons.contains("manual"), prop.postSync.toString());
+            synchronized (prop) { // as saved by a version whose automatic retries inherited the operator's reason
+                PostSyncState old = prop.postSync.copy();
+                old.reasons = List.of("created", "manual");
+                prop.postSync = old;
+            }
             commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
             ScanService.scan("local", null, false, "test");
             assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "withdrawn");
@@ -185,6 +190,38 @@ class PostSyncRetryTest extends LocalSourceTestBase {
         }
         j.waitUntilNoActivity();
         assertEquals(2, p.getLastBuild().getNumber(), "attempt 3 never ran");
+    }
+
+    /** An operator's queued retry is the operator's build: an orphan keeps it. */
+    @Test
+    void operatorRetryIsKeptByAnOrphan() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", withEnv("staging"), "Jenkinsfile", "error 'boom'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setEvents(List.of("created"));
+        io.jenkins.plugins.rjd.config.ReconciliationSettings rs =
+                new io.jenkins.plugins.rjd.config.ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(new io.jenkins.plugins.rjd.config.TrustSettings(true, List.of("master"), List.of("**")));
+            s.setReconciliation(rs);
+        });
+        scan();
+        WorkflowJob p = j.jenkins.getItemByFullName("f/p", WorkflowJob.class);
+        ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
+        j.jenkins.doQuietDown(); // the operator's retry stays queued
+        try {
+            assertEquals(200, retry(), "the operator's retry");
+            assertEquals(1, j.jenkins.getQueue().getItems(p).size());
+            commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+            ScanRecord r = ScanService.scan("local", null, false, "test");
+            assertTrue(prop.orphaned, r.actions.toString());
+            assertEquals(1, j.jenkins.getQueue().getItems(p).size(), "kept");
+            assertEquals(PostSyncState.Status.QUEUED, prop.postSync.status, prop.postSync.toString());
+        } finally {
+            j.jenkins.doCancelQuietDown();
+        }
     }
 
     /** A job disabled as an orphan (DISABLE) gets its eligible retry in the scan that declares it again. */
