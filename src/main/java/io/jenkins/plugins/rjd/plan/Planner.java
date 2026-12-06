@@ -1024,7 +1024,7 @@ public final class Planner {
 
     private void orphan(WorkflowJob job, ManagedJobProperty p, String why) {
         switch (source.reconciliation().getOrphanedJobAction()) {
-            case KEEP -> plan.actions.add(PlanAction.of(Type.RETAIN_ORPHAN, job.getFullName(), p.repository, why));
+            case KEEP -> keepOrphan(job, p, why);
             case DISABLE -> {
                 if (p.orphaned && job.isDisabled()) {
                     plan.actions.add(
@@ -1038,13 +1038,18 @@ public final class Planner {
                     orphanQueue = io.jenkins.plugins.rjd.postsync.PostSyncService.queueByTask();
                 }
                 if (busy(job, orphanQueue)) {
-                    plan.actions.add(PlanAction.of(
-                            Type.RETAIN_ORPHAN, job.getFullName(), p.repository, why + "; running or queued"));
+                    keepOrphan(job, p, why + "; running or queued");
                 } else {
                     plan.actions.add(PlanAction.of(Type.DELETE_ORPHAN, job.getFullName(), p.repository, why));
                 }
             }
             default -> throw new IllegalStateException();
         }
+    }
+
+    /** Kept, but marked orphaned once, so that a pending automatic build is refused at dispatch. */
+    private void keepOrphan(WorkflowJob job, ManagedJobProperty p, String why) {
+        plan.actions.add(PlanAction.of(
+                p.orphaned ? Type.RETAIN_ORPHAN : Type.MARK_ORPHAN, job.getFullName(), p.repository, why));
     }
 }

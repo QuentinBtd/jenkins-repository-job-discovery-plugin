@@ -462,6 +462,57 @@ class PostSyncQueueTest extends LocalSourceTestBase {
                 "the replaced build no longer waits");
     }
 
+    /** A kept orphan (KEEP) withdraws its approved build; once declared again, a new change dispatches. */
+    @Test
+    void keptOrphanRefusesItsQueuedBuild() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setQuietPeriod(3600); // stays queued
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(trusted());
+            s.setReconciliation(rs);
+        });
+        ScanService.scan("local", null, false, "test");
+        WorkflowJob p = job("f/p");
+        ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
+        Queue.Item item = j.jenkins.getQueue().getItem(prop.postSync.queueId);
+        assertNotNull(item);
+        var dispatcher = hudson.ExtensionList.lookupSingleton(
+                io.jenkins.plugins.rjd.postsync.ApprovedDefinitionDispatcher.class);
+        assertNull(dispatcher.canRun(item), "dispatchable while declared");
+
+        // still selected, same remote: only the scan's orphan decision tells the dispatcher
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("MARK_ORPHAN f/p")), r.actions.toString());
+        assertTrue(prop.orphaned);
+        assertFalse(p.isDisabled(), "KEEP leaves the job enabled");
+        // withdrawn by the scan itself: clearing the unsealed mark (a config.xml post) has nothing left to revive
+        assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "cancelled when marked");
+        assertEquals(PostSyncState.Status.CANCELLED, prop.postSync.status);
+        assertTrue(prop.postSync.message.contains("orphan"), prop.postSync.message);
+        var blocked = dispatcher.canRun(item);
+        assertNotNull(blocked, "refused, should a stop have left it queued");
+        assertTrue(
+                ScanService.scan("local", null, false, "test").actions.stream()
+                        .anyMatch(a -> a.startsWith("RETAIN_ORPHAN f/p")),
+                "marked once");
+
+        commit(Map.of(".jenkins/config.yaml", job("f", "p")));
+        r = ScanService.scan("local", null, false, "test");
+        assertFalse(prop.orphaned, r.actions.toString());
+        assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "the withdrawn build is not replayed");
+        commit(Map.of("Jenkinsfile", "echo 'y'"));
+        r = ScanService.scan("local", null, false, "test");
+        List<Queue.Item> queued = j.jenkins.getQueue().getItems(p);
+        assertEquals(1, queued.size(), r.actions.toString());
+        assertNull(dispatcher.canRun(queued.get(0)), "dispatchable again");
+    }
+
     /** After a restart, a queued build whose request was replaced (cancel never ran) is refused at dispatch. */
     @Test
     void supersededQueuedBuildIsRejectedAtDispatch() throws Exception {

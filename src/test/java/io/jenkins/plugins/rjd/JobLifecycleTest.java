@@ -528,11 +528,34 @@ class JobLifecycleTest extends LocalSourceTestBase {
         ScanRecord r = ScanService.scan("local", null, false, "test");
         try {
             assertNotNull(job("f/p"), r.actions.toString());
-            assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("RETAIN_ORPHAN f/p")), r.actions.toString());
+            assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("MARK_ORPHAN f/p")), r.actions.toString());
+            assertTrue(job("f/p").getProperty(ManagedJobProperty.class).orphaned, "kept, but marked");
         } finally {
             b1.doStop();
             j.waitForCompletion(b1);
         }
+    }
+
+    /** A kept orphan (KEEP) declared again unchanged keeps an operator's enable under REPORT. */
+    @Test
+    void returningKeptOrphanKeepsManualEnable() throws Exception {
+        String declared = job("f", "p", "        disabled: true\n");
+        commit(Map.of(".jenkins/config.yaml", declared, "Jenkinsfile", "echo 'x'"));
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(OrphanedJobAction.KEEP);
+        rs.setDriftPolicy(io.jenkins.plugins.rjd.config.DriftPolicy.REPORT);
+        source(s -> s.setReconciliation(rs));
+        scan();
+        WorkflowJob p = job("f/p");
+        assertTrue(p.isDisabled());
+        p.makeDisabled(false); // the operator's choice
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        scan();
+        assertTrue(p.getProperty(ManagedJobProperty.class).orphaned);
+        commit(Map.of(".jenkins/config.yaml", declared));
+        ScanRecord r = scan();
+        assertFalse(p.getProperty(ManagedJobProperty.class).orphaned, r.actions.toString());
+        assertFalse(p.isDisabled(), "manual enable kept: " + r.actions);
     }
 
     /** A copy that still carries ownership (cleanup not saved) is protected from orphan deletion. */

@@ -669,6 +669,8 @@ public final class PostSyncService {
                         || !matches(causes, st)
                         || st.queueId >= 0 && st.queueId != queueId
                         || st.status == PostSyncState.Status.SUPPRESSED
+                        // already retired by a scan (post-sync off, orphan): its reason stays
+                        || st.status == PostSyncState.Status.CANCELLED
                         || st.status == PostSyncState.Status.BIND_ERROR
                         || st.status == PostSyncState.Status.INPUTS_CHANGED) {
                     return;

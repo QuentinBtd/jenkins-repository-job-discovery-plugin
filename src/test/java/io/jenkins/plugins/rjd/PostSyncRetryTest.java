@@ -102,6 +102,48 @@ class PostSyncRetryTest extends LocalSourceTestBase {
         assertEquals(1, p.getLastBuild().getNumber(), "no build with production parameters");
     }
 
+    /** A queued retry withdrawn from an orphan is not replayed as a first request once the job is declared again. */
+    @Test
+    void orphanedRetryIsNotReplayedAsAFirstRequest() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", withEnv("staging"), "Jenkinsfile", "error 'boom'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setEvents(List.of("created"));
+        RetrySettings retry = new RetrySettings();
+        retry.setMaxAttempts(2);
+        retry.setDelay(0);
+        ps.setRetry(retry);
+        io.jenkins.plugins.rjd.config.ReconciliationSettings rs =
+                new io.jenkins.plugins.rjd.config.ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(new io.jenkins.plugins.rjd.config.TrustSettings(true, List.of("master"), List.of("**")));
+            s.setReconciliation(rs);
+        });
+        scan();
+        WorkflowJob p = j.jenkins.getItemByFullName("f/p", WorkflowJob.class);
+        ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
+        assertEquals(PostSyncState.Status.FAILURE, prop.postSync.status);
+        j.jenkins.doQuietDown(); // the retry stays queued
+        try {
+            ScanRecord r = ScanService.scan("local", null, false, "test");
+            assertEquals(1L, r.counts.get("POST_SYNC_RETRY"), r.actions.toString());
+            assertEquals(1, j.jenkins.getQueue().getItems(p).size());
+            commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+            ScanService.scan("local", null, false, "test");
+            assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "withdrawn");
+            assertEquals(PostSyncState.Status.CANCELLED, prop.postSync.status, prop.postSync.toString());
+            commit(Map.of(".jenkins/config.yaml", withEnv("staging")));
+            r = ScanService.scan("local", null, false, "test");
+            assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), r.actions.toString());
+        } finally {
+            j.jenkins.doCancelQuietDown();
+        }
+        j.waitUntilNoActivity();
+        assertEquals(1, p.getLastBuild().getNumber(), "the retry never ran");
+    }
+
     /** One job whose recovered state cannot be saved does not stop recovery of the others. */
     @Test
     void recoveryContinuesPastAnUnsavableJob() throws Exception {

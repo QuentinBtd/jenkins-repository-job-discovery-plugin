@@ -176,7 +176,8 @@ public final class Applier {
             case UPDATE_FOLDER -> updateFolder(a);
             case CREATE_JOB -> createJob(a);
             case ADOPT_JOB, UPDATE_JOB, SYNC_STATE -> updateJob(a);
-            case DISABLE_ORPHAN -> disableOrphan(a);
+            case DISABLE_ORPHAN -> markOrphan(a, true);
+            case MARK_ORPHAN -> markOrphan(a, false);
             case DELETE_ORPHAN -> deleteOrphan(a);
             case POST_SYNC, POST_SYNC_RETRY -> postSync(a, head);
             default -> {}
@@ -569,7 +570,8 @@ public final class Applier {
                 && !Objects.equals(Planner.emptyToNull(job.getDescription()), Planner.emptyToNull(d.description()))) {
             job.setDescription(d.description());
         }
-        if (keepEdits && !p.orphaned && d.disabled() == p.managedDisabled) {
+        boolean orphanDisabled = p.orphaned && p.disabledReason != null && p.disabledReason.startsWith("orphan: ");
+        if (keepEdits && !orphanDisabled && d.disabled() == p.managedDisabled) {
             // unchanged in the manifest: an operator's enable or disable stays (a returning orphan is re-enabled)
         } else if (d.disabled() && !job.isDisabled()) {
             // Manual disable is preserved: only undo a disable the plugin itself made.
@@ -589,16 +591,8 @@ public final class Applier {
         // post-sync turned off: the automatic attempt that has not started is retired; its queued build is
         // cancelled once this is saved (cancelReplaced). An operator's build, and anything Jenkins merged into the
         // same queue item, is kept
-        if (!d.postSyncEnabled()
-                && p.postSync != null
-                && (p.postSync.status == PostSyncState.Status.SCHEDULING
-                        || p.postSync.status == PostSyncState.Status.QUEUED)
-                && (p.postSync.reasons == null
-                        || !p.postSync.reasons.contains(io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL.id()))) {
-            PostSyncState st = p.postSync.copy();
-            st.status = PostSyncState.Status.CANCELLED;
-            st.message = "post-sync turned off before the build started";
-            p.postSync = st;
+        if (!d.postSyncEnabled()) {
+            retirePending(p, PostSyncState.Status.CANCELLED, "post-sync turned off before the build started");
         }
         p.orphaned = false;
         p.managedPath = job.getFullName();
@@ -624,13 +618,27 @@ public final class Applier {
         p.seal();
     }
 
+    /** Retires the automatic attempt that has not started; an operator's build is kept. */
+    private static void retirePending(ManagedJobProperty p, PostSyncState.Status status, String message) {
+        if (p.postSync != null
+                && (p.postSync.status == PostSyncState.Status.SCHEDULING
+                        || p.postSync.status == PostSyncState.Status.QUEUED)
+                && (p.postSync.reasons == null
+                        || !p.postSync.reasons.contains(io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL.id()))) {
+            PostSyncState st = p.postSync.copy();
+            st.status = status;
+            st.message = message;
+            p.postSync = st;
+        }
+    }
+
     private static void observe(ManagedJobProperty p, DesiredJob d) {
         p.executionRevision = d.executionRevision();
         p.jenkinsfileHash = d.jenkinsfileHash();
         p.watchedFilesHash = d.watchedFilesHash();
     }
 
-    private void disableOrphan(PlanAction a) throws IOException {
+    private void markOrphan(PlanAction a, boolean disable) throws IOException {
         if (!(Jenkins.get().getItemByFullName(a.item()) instanceof WorkflowJob job)) {
             return;
         }
@@ -644,7 +652,11 @@ public final class Applier {
             LiveFields live = LiveFields.of(job);
             try (hudson.BulkChange bc = new hudson.BulkChange(job)) {
                 p.orphaned = true;
-                if (!live.disabled()) {
+                // withdrawn now, not only refused at dispatch: the orphan mark is not sealed, a config.xml post can
+                // clear it. CANCELLED, as an operator's cancel: only ever replayed as a checked retry
+                retirePending(
+                        p, PostSyncState.Status.CANCELLED, "withdrawn: the job became an orphan (" + a.detail() + ")");
+                if (disable && !live.disabled()) {
                     p.disabledByPlugin = true;
                     p.disabledReason = "orphan: " + a.detail();
                     LiveFields.disableUnsaved(job);
@@ -656,8 +668,9 @@ public final class Applier {
                 throw e;
             }
             live.disabledSaved(job);
+            cancelReplaced(job, before.postSync, p.postSync);
         }
-        AUDIT.info(() -> "disabled orphan " + a.item() + ": " + a.detail());
+        AUDIT.info(() -> (disable ? "disabled" : "marked") + " orphan " + a.item() + ": " + a.detail());
     }
 
     private void deleteOrphan(PlanAction a) throws IOException, InterruptedException {
