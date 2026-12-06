@@ -331,7 +331,7 @@ class SubmittingRecoveryTest {
         prop.seal(); // ownership as the plugin writes it
         String production = PostSyncService.inputs(job, prop);
         PostSyncService.Approved approved = new PostSyncService.Approved(
-                "file:///nonexistent/app.git", null, "master", "deploy/production.Jenkinsfile", List.of(), "p");
+                "file:///nonexistent/app.git", null, "master", "deploy/production.Jenkinsfile", false, List.of(), "p");
         hudson.model.Queue.Item auto = queue(j, job, "auto-attempt", approved, production);
         var blocked = new ApprovedDefinitionDispatcher().canRun(auto);
         assertTrue(blocked != null && blocked.getShortDescription().contains("source"), String.valueOf(blocked));
@@ -532,7 +532,7 @@ class SubmittingRecoveryTest {
         job.addProperty(prop);
         sealed(job);
         PostSyncService.Approved ok = new PostSyncService.Approved(
-                "file:///nonexistent/app.git", null, "master", "Jenkinsfile", List.of(), "p");
+                "file:///nonexistent/app.git", null, "master", "Jenkinsfile", false, List.of(), "p");
         hudson.model.Queue q = j.jenkins.getQueue();
         q.schedule2(
                 job,
@@ -595,7 +595,13 @@ class SubmittingRecoveryTest {
                             "X",
                             "x",
                             new PostSyncService.Approved(
-                                    "https://git.example.com/app", null, "master", "Jenkinsfile", List.of(), "p"),
+                                    "https://git.example.com/app",
+                                    null,
+                                    "master",
+                                    "Jenkinsfile",
+                                    false,
+                                    List.of(),
+                                    "p"),
                             null));
         }
         assertEquals(1, ApprovedDefinitionDispatcher.cachedMatchers(), "only the current configuration's source");
@@ -656,7 +662,7 @@ class SubmittingRecoveryTest {
         job.addProperty(prop);
         sealed(job);
         PostSyncService.Approved ok = new PostSyncService.Approved(
-                "file:///nonexistent/app.git", null, "master", "Jenkinsfile", List.of(), "p");
+                "file:///nonexistent/app.git", null, "master", "Jenkinsfile", false, List.of(), "p");
         hudson.model.Queue q = j.jenkins.getQueue();
         q.schedule2(
                 job,

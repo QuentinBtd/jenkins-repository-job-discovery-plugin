@@ -55,6 +55,8 @@ public final class Resolver {
     private int listedRetained;
 
     private final Map<String, byte[]> digestCache = new HashMap<>();
+    /** Whether pipeline-as-yaml is installed, looked up on the first YAML job only. */
+    private Boolean yamlPlugin;
     /** stable id -> every job path declaring it, recorded before any read can fail */
     private final Map<String, List<String>> declaredIds = new TreeMap<>();
 
@@ -335,6 +337,15 @@ public final class Resolver {
                 return;
             }
         }
+        // before any repository read: a job Jenkins cannot create must not use up the scan's read time
+        boolean yaml = "yaml".equals(props.get("definition"));
+        if (yaml && yamlPlugin == null) {
+            yamlPlugin = jenkins.model.Jenkins.get().getPlugin("pipeline-as-yaml") != null;
+        }
+        if (yaml && !yamlPlugin) {
+            fail(fullName, origin + ": definition 'yaml' needs the pipeline-as-yaml plugin, which is not installed");
+            return;
+        }
         // as Jenkins stores it (trimmed, blank = none): otherwise every scan sees a difference it cannot remove
         String displayName = props.containsKey("displayName")
                 ? hudson.Util.fixEmptyAndTrim(Template.render((String) props.get("displayName"), vars))
@@ -376,6 +387,9 @@ public final class Resolver {
         managed.put("branch", branch);
         managed.put("scriptPath", scriptPath);
         managed.put("lightweight", lightweight);
+        if (yaml) {
+            managed.put("definition", "yaml"); // only then: Groovy jobs keep the hash applied before YAML support
+        }
         managed.put("displayName", displayName);
         managed.put("description", description);
         managed.put("disabled", disabled);
@@ -392,6 +406,7 @@ public final class Resolver {
                 branch,
                 configBranch,
                 lightweight,
+                yaml,
                 displayName,
                 description,
                 disabled,

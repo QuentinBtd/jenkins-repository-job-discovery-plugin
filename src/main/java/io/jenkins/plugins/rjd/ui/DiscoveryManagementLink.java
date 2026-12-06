@@ -431,11 +431,7 @@ public class DiscoveryManagementLink extends ManagementLink {
     }
 
     private static boolean liveIsSealed(WorkflowJob job, ManagedJobProperty p) {
-        return io.jenkins.plugins.rjd.plan.Applier.liveMismatch(
-                        job,
-                        new PostSyncService.Approved(
-                                p.remote, p.credentialsId, p.branch, p.scriptPath, List.of(), job.getFullName()))
-                == null;
+        return io.jenkins.plugins.rjd.plan.Applier.liveMismatch(job, p) == null;
     }
 
     /** "true" or "false": polled by the page while a scan runs, instead of re-rendering the whole inventory. */

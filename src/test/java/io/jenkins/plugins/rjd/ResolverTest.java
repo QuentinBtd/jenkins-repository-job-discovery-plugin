@@ -250,6 +250,22 @@ class ResolverTest {
                         .configHash());
     }
 
+    /** Groovy jobs, implicit or explicit, keep the configuration hash applied before YAML support. */
+    @Test
+    void groovyKeepsThePreYamlConfigHash() throws Exception {
+        String pinned = "20fbf5e529bd9ab345d59c004f1cf468fe1466859d39e7260d7159b60a86bb31";
+        for (String definition : List.of("", "        definition: groovy\n")) {
+            FakeRepo repo = new FakeRepo()
+                    .file(
+                            "master",
+                            ".jenkins/config.yaml",
+                            "version: 1\nfolders:\n  - path: f\n    pipelines:\n      - name: p\n"
+                                    + "        scriptPath: Jenkinsfile\n" + definition)
+                    .file("master", "Jenkinsfile", "echo 'x'");
+            assertEquals(pinned, jobs(resolve(source(s -> {}), repo)).get("f/p").configHash(), definition);
+        }
+    }
+
     @Test
     void unusedOverrideWarnsAndYamlFormattingDoesNotChangeHash() throws Exception {
         FakeRepo repo = example();

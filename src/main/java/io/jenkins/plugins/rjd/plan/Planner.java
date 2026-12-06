@@ -560,6 +560,9 @@ public final class Planner {
             if (actual.lightweight() != p.lightweight) {
                 d.add("lightweight");
             }
+            if (actual.yaml() != p.yaml) {
+                d.add("definition type");
+            }
             if (actual.checkoutOptions() != null) {
                 d.add("checkout options");
             }
@@ -591,13 +594,14 @@ public final class Planner {
                 if (f != null
                         && ScmFields.sameRemote(f.remote(), j.remote())
                         && f.branch().equals(j.branch())
-                        && f.scriptPath().equals(j.scriptPath())
+                        && Objects.equals(f.scriptPath(), j.scriptPath()) // a YAML definition may have none
+                        && f.yaml() == j.yaml()
                         // a pre-build merge or similar option builds another revision: only EXPLICIT replaces it
                         && f.checkoutOptions() == null) {
                     return null;
                 }
-                return "existing unowned job does not match repository, branch and script path, or has checkout"
-                        + " options (MATCH_SCM)";
+                return "existing unowned job does not match repository, branch, script path and definition type, or"
+                        + " has checkout options (MATCH_SCM)";
             }
             case EXPLICIT -> {
                 List<ExplicitAdoption> list = rs.getAdoptions();
@@ -837,7 +841,7 @@ public final class Planner {
         ScmFields live =
                 Jenkins.get().getItemByFullName(j.fullName()) instanceof WorkflowJob w ? ScmFields.read(w) : null;
         ScmFields next = Applier.checkoutAfter(j, prop, live, Applier.keepsEdits(source.reconciliation()));
-        ScmFields want = new ScmFields(j.remote(), j.credentialsId(), j.branch(), j.scriptPath(), j.lightweight());
+        ScmFields want = Applier.desired(j);
         return want.equals(next != null ? next : live);
     }
 

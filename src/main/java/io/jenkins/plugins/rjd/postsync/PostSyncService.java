@@ -62,6 +62,9 @@ public final class PostSyncService {
         private final String credentialsId;
         private final String branch;
         private final String scriptPath;
+        /** "Pipeline as YAML from SCM"; false in causes saved before YAML support, which were all Groovy. */
+        private final boolean yaml;
+
         private final List<String> settingsBranches;
         /** Full name of the job approved: a credentials ID means another credential in another folder. */
         private final String path;
@@ -71,9 +74,11 @@ public final class PostSyncService {
                 String credentialsId,
                 String branch,
                 String scriptPath,
+                boolean yaml,
                 List<String> settingsBranches,
                 String path) {
             this.path = path;
+            this.yaml = yaml;
             this.remote = remote;
             this.credentialsId = credentialsId;
             this.branch = branch;
@@ -97,6 +102,10 @@ public final class PostSyncService {
             return scriptPath;
         }
 
+        public boolean yaml() {
+            return yaml;
+        }
+
         public String path() {
             return path;
         }
@@ -108,8 +117,12 @@ public final class PostSyncService {
         /** Identity of the approved checkout: requests with different approvals never share a queue item. */
         String key() {
             // hashed: the key is persisted in build.xml, which cannot hold arbitrary separators
-            return io.jenkins.plugins.rjd.util.Hashing.sha256(io.jenkins.plugins.rjd.util.Hashing.canonical(
-                    java.util.Arrays.asList(remote, credentialsId, branch, scriptPath, settingsBranches())));
+            List<Object> fields = new ArrayList<>(
+                    java.util.Arrays.asList(remote, credentialsId, branch, scriptPath, settingsBranches()));
+            if (yaml) {
+                fields.add("yaml"); // only then: Groovy keys stay those persisted before YAML support
+            }
+            return io.jenkins.plugins.rjd.util.Hashing.sha256(io.jenkins.plugins.rjd.util.Hashing.canonical(fields));
         }
     }
 
@@ -500,8 +513,7 @@ public final class PostSyncService {
         // later record would be the script's own checkout. shortcut: the job's definition is read at completion, a
         // switch to lightweight during the build is not seen; record the mode at start if that matters
         if (!(run.getParent() instanceof WorkflowJob job
-                && job.getDefinition() instanceof org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition def
-                && !def.isLightweight())) {
+                && Boolean.FALSE.equals(io.jenkins.plugins.rjd.plan.Applier.lightweight(job)))) {
             return null;
         }
         hudson.plugins.git.util.BuildData first = run.getAction(hudson.plugins.git.util.BuildData.class);
@@ -770,10 +782,7 @@ public final class PostSyncService {
         }
         // the branch head is checked on the discovered checkout: a live one edited elsewhere (kept under REPORT)
         // builds another branch, whose commits nothing here verifies
-        String live = io.jenkins.plugins.rjd.plan.Applier.liveMismatch(
-                job,
-                new Approved(
-                        prop.remote, prop.credentialsId, prop.branch, prop.scriptPath, List.of(), job.getFullName()));
+        String live = io.jenkins.plugins.rjd.plan.Applier.liveMismatch(job, prop);
         if (live != null) {
             return "the job's live " + live + " differs from the discovered checkout: use Post-sync build";
         }

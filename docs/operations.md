@@ -25,12 +25,24 @@ effect, since the secret differs.
    nothing is changed (no items, queue items or sync state).
 3. Scan. Widen the selection progressively. Enable `trust.allowAutomaticBuilds` last.
 
+### Upgrading to YAML support
+
+Only the exact "Pipeline script from SCM" and "Pipeline as YAML from SCM" definitions are recognized: a managed job
+whose definition a plugin replaced with a subclass of "Pipeline script from SCM" now counts as drift, and
+`RECONCILE` rewrites it on the next scan. If pipeline-as-yaml is installed, update it to 319.v1feb_fc679410 or
+later first, or this plugin does not load. On controllers with such jobs:
+
+1. Start Jenkins with `-Dio.jenkins.plugins.rjd.scan.ScanScheduler.disabled=true` (no scheduled scans).
+2. Upgrade, then **Dry run** each source and declare `definition: yaml` for the jobs that read YAML.
+3. Remove the property and restart.
+
 ## Migrating from Job DSL seed jobs
 
 1. Disable the seed job (or remove these jobs from its scripts) so it stops managing them; set its
    *removed job action* to *Ignore* so it does not delete them.
-2. Write the repository manifests so that path, branch and script path match the existing jobs.
-3. Set `adoptionPolicy: MATCH_SCM` (same canonical remote, branch and script path, and no checkout option such as
+2. Write the repository manifests so that path, branch and script path match the existing jobs; an existing
+   "Pipeline as YAML from SCM" job needs `definition: yaml`.
+3. Set `adoptionPolicy: MATCH_SCM` (same canonical remote, branch, script path and definition type, and no checkout option such as
    a pre-build merge; the branch spec must be `refs/heads/<branch>` or `*/<branch>`, since Git may resolve a bare
    `main` or `origin/main` to a tag or commit of that name) or `EXPLICIT` with `reconciliation.adoptions: [{item: path/to/job, repository: group/project}]`.
 4. Dry run: expect `ADOPT_JOB`, not `CONFLICT`. Scan. Jobs are adopted in place: URL, build numbers, history and
@@ -102,8 +114,14 @@ repositories' differing metadata is reported as a conflict. Others contribute jo
 
 ## Drift
 
-Plugin-owned fields: SCM remote, credentials, branch, script path, lightweight flag, display name, description
+Plugin-owned fields: SCM remote, credentials, branch, script path, lightweight flag, definition type (Groovy or YAML), display name, description
 and plugin-made disables; for folders, the display name and description their metadata owner declared. `IGNORE`
 leaves manual edits, `REPORT` shows `DRIFT_REPORTED`, `RECONCILE` rewrites the
 owned fields only. Parameters, triggers, build discarders and other properties are never touched (apart from the
 temporary bootstrap before a job's first build).
+
+Under `IGNORE` and `REPORT`, a field the manifest did not change keeps its manual edit. Some fields go in pairs:
+remote with credentials, and script path with definition type. A manual edit of either half is kept until the
+manifest changes one of them; then both come from the manifest. This holds for plain Git checkouts: one with options
+that may pick another revision (a pre-build merge, a custom refspec, ...) or not readable field by field is replaced
+as a whole when the manifest changes any checkout field.

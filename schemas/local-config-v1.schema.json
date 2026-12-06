@@ -36,6 +36,14 @@
         "null"
       ]
     },
+    "definition": {
+      "enum": [
+        "groovy",
+        "yaml",
+        null
+      ],
+      "description": "Pipeline definition format: groovy (Jenkinsfile, default) or yaml (needs the pipeline-as-yaml plugin)."
+    },
     "disabled": {
       "type": [
         "boolean",

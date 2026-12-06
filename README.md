@@ -6,6 +6,7 @@ Jenkins plugin that scans SCM scopes for repositories opting in through a versio
 
 - No Job DSL, seed jobs, Kubernetes or external database. No repository Groovy is executed during scanning.
 - Jobs follow their **execution branch**; the Jenkinsfile is fetched from SCM at run time (lightweight checkout optional).
+- Pipelines are Groovy Jenkinsfiles by default, or YAML with `definition: yaml` (needs the optional pipeline-as-yaml plugin).
 - Ownership and sync state live in each job's own `config.xml` (`ManagedJobProperty`); history is never lost.
 - Deterministic **discovery → validation → plan → apply → post-sync**, with a zero-mutation **dry run**.
 

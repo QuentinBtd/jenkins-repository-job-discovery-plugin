@@ -42,6 +42,8 @@ class ManifestTest {
                 "version: 1\nfolders:\n  - path: a\n    pipelines:\n      - name: x\n        scriptPath: ../evil\n        lightweight: yes please\n");
         assertTrue(e.contains("folders[0].pipelines[0].scriptPath: must be normalized"), e);
         assertTrue(e.contains("folders[0].pipelines[0].lightweight: expected boolean"), e);
+        assertTrue(errors("version: 1\ndefaults:\n  definition: xml\n")
+                .contains("defaults.definition: expected one of [groovy, yaml]"));
         assertTrue(errors("version: 1\nfolders:\n  - path: 'a b'\n").contains("folders[0].path"));
         assertTrue(errors("version: 1\nfolders:\n  - path: a\n    displayName: '${secret}'\n")
                 .contains("unknown template variable"));

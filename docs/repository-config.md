@@ -25,7 +25,68 @@ An invalid manifest changes nothing in Jenkins: existing jobs of the repository 
   `nameStrategy: parentDirectory` (job name = directory containing the matched file), `configFile` (adjacent
   file, relative to the matched file's directory; missing is fine), `overrides.<name>`.
 - Job properties allowed in `defaults`, pipelines, rules, adjacent files and overrides: `displayName`,
-  `description` (not in `defaults`), `branch`, `lightweight`, `disabled`, `watchPaths`, `postSync`.
+  `description` (neither in `defaults`), `branch`, `lightweight`, `definition`, `disabled`, `watchPaths`, `postSync`.
+
+## Pipeline definition
+
+`definition` selects how Jenkins reads the file at `scriptPath`:
+
+- `groovy` (default): "Pipeline script from SCM", a Groovy Jenkinsfile.
+- `yaml`: "Pipeline as YAML from SCM", provided by the optional
+  [pipeline-as-yaml](https://plugins.jenkins.io/pipeline-as-yaml/) plugin. Without that plugin, a job asking
+  for `yaml` is an error for that job only (nothing is deleted). If pipeline-as-yaml is installed, it must be
+  version 319.v1feb_fc679410 or later: update it before upgrading this plugin, or Jenkins will not load this plugin.
+  Uninstalling it while YAML jobs exist keeps those jobs and their history, but Jenkins can no longer read their
+  definition, and any save of such a job (an edit, a build request, a post-sync attempt) drops it from disk.
+  Reinstall it before touching them; a `RECONCILE` scan then rewrites the declared definition.
+
+It follows the normal precedence, so a repository can switch every job with `defaults.definition: yaml` and keep
+one on Groovy with `definition: groovy`:
+
+```yaml
+version: 1
+defaults:
+  definition: yaml
+folders:
+  - path: team
+    pipelines:
+      - name: build
+        scriptPath: pipeline.yaml
+      - name: legacy
+        scriptPath: Jenkinsfile
+        definition: groovy
+```
+
+Changing it rewrites the job's definition on the next scan; the definition type is checked like the script path
+before an automatic post-sync build.
+
+Jenkins provides `scm` only to Groovy definitions: `checkout scm` fails in a YAML job ("only available when using
+Multibranch Pipeline or Pipeline script from SCM"). A YAML stage that needs the repository's files checks it out
+explicitly:
+
+```yaml
+pipeline:
+  agent:
+    any:
+  stages:
+    - stage: "Build"
+      steps:
+        - "git url: 'https://git.example.com/team/app.git', branch: 'main', credentialsId: 'git-creds'"
+        - "sh 'make'"
+```
+
+This checkout uses its own URL, credentials and branch: it does not inherit the job's checkout, nor pin the commit
+that supplied the YAML file.
+
+The Git plugin's `notifyCommit` finds a job by the repositories its last successful build (or last completed one, if none
+succeeded) checked out, and a YAML
+definition names none itself. A YAML job relying on it needs every build to check the repository out
+(`lightweight: false`, or an unconditional `git` step), its first build started another way (discovery's
+post-sync builds, for example), and the **Poll SCM** trigger with *Ignore post-commit hooks* off (an empty
+schedule is enough), as any job notified by the Git plugin.
+
+Replay offers the Groovy that pipeline-as-yaml generated from the YAML file, which the YAML definition cannot run
+again: use **Build Now** or **Post-sync build** to rerun a YAML job from the repository.
 
 ## Precedence
 

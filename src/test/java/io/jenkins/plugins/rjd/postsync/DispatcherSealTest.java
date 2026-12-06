@@ -25,7 +25,7 @@ class DispatcherSealTest {
         prop.seal();
         job.addProperty(prop);
         PostSyncService.Approved approved =
-                new PostSyncService.Approved("https://h/app", null, "master", "Jenkinsfile", List.of(), "p");
+                new PostSyncService.Approved("https://h/app", null, "master", "Jenkinsfile", false, List.of(), "p");
         RepositorySyncCause cause =
                 new RepositorySyncCause("local", "app", "master", "r", List.of("created"), "i", "a", approved, null);
         assertNotEquals(CHANGED, ApprovedDefinitionDispatcher.rejection(job, cause));
@@ -37,7 +37,8 @@ class DispatcherSealTest {
                 List.of("created"),
                 "i",
                 "a",
-                new PostSyncService.Approved("https://h/app", null, "master", "Jenkinsfile", List.of(), "team-a/p"),
+                new PostSyncService.Approved(
+                        "https://h/app", null, "master", "Jenkinsfile", false, List.of(), "team-a/p"),
                 null);
         assertEquals(
                 "the job moved since the request was approved", ApprovedDefinitionDispatcher.rejection(job, elsewhere));
