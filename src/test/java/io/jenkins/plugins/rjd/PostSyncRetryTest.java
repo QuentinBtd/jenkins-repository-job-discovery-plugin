@@ -1,6 +1,7 @@
 package io.jenkins.plugins.rjd;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -142,6 +143,79 @@ class PostSyncRetryTest extends LocalSourceTestBase {
         }
         j.waitUntilNoActivity();
         assertEquals(1, p.getLastBuild().getNumber(), "the retry never ran");
+    }
+
+    /** An automatic retry after an operator's retry is still automatic: an orphan withdraws it. */
+    @Test
+    void automaticRetryAfterOperatorRetryIsWithdrawnFromAnOrphan() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", withEnv("staging"), "Jenkinsfile", "error 'boom'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setEvents(List.of("created"));
+        RetrySettings retry = new RetrySettings();
+        retry.setMaxAttempts(3);
+        retry.setDelay(0);
+        ps.setRetry(retry);
+        io.jenkins.plugins.rjd.config.ReconciliationSettings rs =
+                new io.jenkins.plugins.rjd.config.ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(new io.jenkins.plugins.rjd.config.TrustSettings(true, List.of("master"), List.of("**")));
+            s.setReconciliation(rs);
+        });
+        scan();
+        WorkflowJob p = j.jenkins.getItemByFullName("f/p", WorkflowJob.class);
+        ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
+        assertEquals(200, retry(), "the operator's retry");
+        j.waitUntilNoActivity();
+        assertEquals(PostSyncState.Status.FAILURE, prop.postSync.status);
+        assertTrue(prop.postSync.reasons.contains("manual"), prop.postSync.toString());
+        j.jenkins.doQuietDown(); // the automatic retry stays queued
+        try {
+            ScanRecord r = ScanService.scan("local", null, false, "test");
+            assertEquals(1L, r.counts.get("POST_SYNC_RETRY"), r.actions.toString());
+            assertFalse(prop.postSync.reasons.contains("manual"), prop.postSync.toString());
+            commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+            ScanService.scan("local", null, false, "test");
+            assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "withdrawn");
+            assertEquals(PostSyncState.Status.CANCELLED, prop.postSync.status, prop.postSync.toString());
+        } finally {
+            j.jenkins.doCancelQuietDown();
+        }
+        j.waitUntilNoActivity();
+        assertEquals(2, p.getLastBuild().getNumber(), "attempt 3 never ran");
+    }
+
+    /** A job disabled as an orphan (DISABLE) gets its eligible retry in the scan that declares it again. */
+    @Test
+    void returningDisabledOrphanRetriesInTheSameScan() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", withEnv("staging"), "Jenkinsfile", "error 'boom'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setEvents(List.of("created"));
+        RetrySettings retry = new RetrySettings();
+        retry.setMaxAttempts(2);
+        retry.setDelay(0);
+        ps.setRetry(retry);
+        java.util.function.Consumer<io.jenkins.plugins.rjd.config.DiscoverySource> base = s -> {
+            s.setPostSync(ps);
+            s.setTrust(new io.jenkins.plugins.rjd.config.TrustSettings(true, List.of("master"), List.of("**")));
+        };
+        source(base);
+        scan();
+        WorkflowJob p = j.jenkins.getItemByFullName("f/p", WorkflowJob.class);
+        assertEquals(PostSyncState.Status.FAILURE, p.getProperty(ManagedJobProperty.class).postSync.status);
+        // no longer selected: the same commit stays, so the failed attempt remains retryable
+        source(base.andThen(s -> s.setRepositories(new io.jenkins.plugins.rjd.config.RepositorySelection(
+                io.jenkins.plugins.rjd.config.SelectionMode.ALL, List.of(), List.of("app")))));
+        ScanRecord r = scan();
+        assertTrue(p.isDisabled(), r.actions.toString());
+        source(base);
+        r = scan();
+        assertFalse(p.isDisabled(), r.actions.toString());
+        assertEquals(1L, r.counts.get("POST_SYNC_RETRY"), r.actions.toString());
+        assertEquals(2, p.getLastBuild().getNumber(), r.actions.toString());
     }
 
     /** One job whose recovered state cannot be saved does not stop recovery of the others. */
