@@ -6,7 +6,7 @@
 | `git` | `git` (required) | **Supported** | administrator-declared `remotes` (authoritative) | yes | git plugin `SCMFileSystem` | n/a |
 | `github` | `github-branch-source` | **Supported** | REST API over `organization` (org or user) | one lookup per target | git plugin `SCMFileSystem` over the clone URL | `includeArchived`, `includeForks` |
 | `gitlab` | `gitlab-branch-source` | **Supported** | REST API over `group` and its subgroups | one lookup per target (anonymous with `includeArchived: false`: the group listing) | git plugin `SCMFileSystem` over the clone URL | `includeArchived` |
-| `bitbucket` | `cloudbees-bitbucket-branch-source` | Planned | `BitbucketSCMNavigator` | navigator includes | yes | fork |
+| `bitbucket` | `cloudbees-bitbucket-branch-source` | **Supported** (Data Center; Cloud: public repositories only) | REST API over `organization` | one lookup per target (Cloud, several targets: one request per 50, by slug) | git plugin `SCMFileSystem` over the clone URL | not exposed → reported unsupported |
 | `gitea` | `gitea` | Planned | `GiteaSCMNavigator` | navigator includes | yes | archived/fork |
 
 A source with a planned or missing provider is reported on the status page and in the log at configuration time
@@ -31,7 +31,7 @@ hosted providers start with the source's owner or group: once that changes, the 
 - `validate(source)` → configuration-time capability errors.
 
 Reads use `SCMFileSystem.of(source, head, revision)`. Hosted providers (GitHub, GitLab, Bitbucket, Gitea) only
-use their API to list repositories (GitHub, GitLab and Gitea through a small REST client that only calls the
+use their API to list repositories (through a small REST client that only calls the
 configured server, never follows redirects or next-page URLs, and bounds each response in time and size; it uses
 Jenkins' proxy and no-proxy hosts, but not proxy credentials); manifests are read with the git plugin over the clone URL and the discovery
 credentials, because their file systems can mistake a failed request for a missing file, follow symbolic links or
@@ -116,6 +116,30 @@ it would bind discovery credentials (e.g. Gerrit HTTP vs SSH checkout).
 - A repository outside the current `group` is no longer declared: pending automatic builds from a previous group
   are refused.
 - Default checkout remote: `<url>/<repository>.git`; use `checkoutUrlTemplate` for SSH.
+
+## Bitbucket notes (verified against cloudbees-bitbucket-branch-source 937.3.11)
+
+- `organization` is the Cloud **workspace** or the Data Center **project key**; repository identifiers are
+  `organization/slug`, case-insensitive. An unknown or unreadable project fails the listing, and a repository
+  moved to another owner is no longer part of the source. Data Center leaves archived repositories out, in
+  listings and lookups alike.
+- `url` selects an endpoint configured in the Bitbucket plugin (*Manage Jenkins → System → Bitbucket Endpoints*);
+  empty means Bitbucket Cloud, which is configured by default.
+- Discovery credentials (Data Center): **Username with password** holding an HTTP access token or password; reads
+  clone over HTTPS with them, so other credential kinds are refused. They are sent with Basic authentication:
+  use the account's username with its password or a personal access token. Project and repository tokens work
+  only on releases that accept them over Basic authentication (username `x-token-auth`); where they are
+  Bearer-only, use a personal token. Data Center 8.0 or later is required: discovery needs the repositories'
+  `archived` field.
+- **Bitbucket Cloud private workspaces are not supported in this release**: Cloud app passwords are retired, and
+  Cloud user API tokens (email login) are refused because Git expects another login name for them, which the
+  reads cannot use yet. Public Cloud repositories are discovered anonymously: a Cloud source with discovery
+  credentials is refused before they are looked up. Data Center is supported.
+- Default checkout remote: `https://bitbucket.org/<workspace>/<slug>.git` (Cloud) or
+  `<url>/scm/<project>/<slug>.git` (Data Center); use `checkoutUrlTemplate` for SSH.
+- Credentials must reach an `https://` URL (a literal loopback address is accepted for the REST listing only);
+  manifests are read with Git over the default checkout remote, with the same credentials, which always needs
+  `https://`.
 
 ## Real provider smoke tests
 

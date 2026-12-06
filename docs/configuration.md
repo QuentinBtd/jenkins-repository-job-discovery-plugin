@@ -19,10 +19,10 @@ unclassified:
     defaults: { ...layer... }       # global defaults
     sources:
       - name: internal-gerrit       # unique, stable: [A-Za-z0-9._-]{1,64}; part of job ownership identity
-        type: gerrit                # gerrit | git | github | gitlab (bitbucket, gitea: planned)
+        type: gerrit                # gerrit | git | github | gitlab | bitbucket (gitea: planned)
         enabled: true
         url: https://gerrit.example.com
-        organization: ...           # provider scope (GitHub; Gitea, Bitbucket: planned)
+        organization: ...           # provider scope (GitHub, Bitbucket; Gitea: planned)
         group: ...                  # provider scope (GitLab): the group's full path
         credentialsId: gerrit-http  # discovery: API listing and lightweight reads
         checkoutCredentialsId: gerrit-ssh   # bound into generated jobs (defaults to credentialsId)
@@ -55,7 +55,7 @@ A *layer* (in `defaults` or a source) contains, all optional, overridden field b
 ## Repository selection
 
 Identifiers are provider-qualified, normalized paths such as `group/subgroup/project` (no leading/trailing `/`).
-Gerrit, Git and GitLab are case-sensitive; GitHub is case-insensitive (Gitea and Bitbucket will be). **Exclusions always win.**
+Gerrit, Git and GitLab are case-sensitive; GitHub and Bitbucket are case-insensitive (Gitea will be). **Exclusions always win.**
 
 | Mode | `includes` | `excludes` |
 | --- | --- | --- |

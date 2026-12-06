@@ -136,6 +136,40 @@ public abstract class ProviderAdapter implements ExtensionPoint {
                         discoveryCredentials()));
     }
 
+    /** The Basic header of the source's credentials as resolved for {@code url}, path included, or null. */
+    protected java.util.Map<String, String> basic(DiscoverySource s, String url) {
+        return basic(credentialsFor(s, url));
+    }
+
+    /** The Basic header of {@code c} when it is a username with password, else null. */
+    protected static java.util.Map<String, String> basic(Object c) {
+        if (!(c instanceof com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials up)) {
+            return null;
+        }
+        String pair = up.getUsername() + ":" + up.getPassword().getPlainText();
+        return java.util.Map.of(
+                "Authorization",
+                "Basic "
+                        + java.util.Base64.getEncoder()
+                                .encodeToString(pair.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * The source's credentials as the git plugin resolves them for a Git read of {@code url}: the first username
+     * credential of that ID there, whatever its kind (another kind than discovery accepts is a refusal), or null.
+     */
+    protected com.cloudbees.plugins.credentials.common.StandardUsernameCredentials gitCredentials(
+            DiscoverySource s, String url) {
+        // the git plugin's own resolution: each provider may answer for the ID directly
+        return com.cloudbees.plugins.credentials.CredentialsProvider.findCredentialByIdInItem(
+                s.getCredentialsId(),
+                com.cloudbees.plugins.credentials.common.StandardUsernameCredentials.class,
+                null,
+                hudson.security.ACL.SYSTEM2,
+                com.cloudbees.plugins.credentials.domains.URIRequirementBuilder.fromUri(url)
+                        .build());
+    }
+
     /** The API URL the source's {@code url} stands for, a blank one included (e.g. a public service's), or null. */
     public String apiUrl(String url) {
         return url;
