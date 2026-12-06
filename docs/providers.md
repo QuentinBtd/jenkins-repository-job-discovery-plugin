@@ -7,10 +7,10 @@
 | `github` | `github-branch-source` | **Supported** | REST API over `organization` (org or user) | one lookup per target | git plugin `SCMFileSystem` over the clone URL | `includeArchived`, `includeForks` |
 | `gitlab` | `gitlab-branch-source` | **Supported** | REST API over `group` and its subgroups | one lookup per target (anonymous with `includeArchived: false`: the group listing) | git plugin `SCMFileSystem` over the clone URL | `includeArchived` |
 | `bitbucket` | `cloudbees-bitbucket-branch-source` | **Supported** (Data Center; Cloud: public repositories only) | REST API over `organization` | one lookup per target (Cloud, several targets: one request per 50, by slug) | git plugin `SCMFileSystem` over the clone URL | not exposed → reported unsupported |
-| `gitea` | `gitea` | Planned | `GiteaSCMNavigator` | navigator includes | yes | archived/fork |
+| `gitea` | `gitea` | **Supported** | REST API over `organization`, on `url` only | one lookup per target | git plugin `SCMFileSystem` over the clone URL | `includeArchived`, `includeForks` |
 
-A source with a planned or missing provider is reported on the status page and in the log at configuration time
-("requires the X plugin" / "not supported in this release"); it never breaks JCasC loading.
+A source whose provider plugin is missing is reported on the status page and in the log at configuration time
+("requires the X plugin"); it never breaks JCasC loading.
 
 `EXPLICIT` names must be under the source's owner or group (others are refused at configuration time). An
 `EXPLICIT` name that a complete listing did not return (missing, or unreadable with the discovery credentials)
@@ -22,9 +22,9 @@ hosted providers start with the source's owner or group: once that changes, the 
 
 `ProviderAdapter` (extension point; optional-plugin adapters use `@Extension(optional = true)`):
 
-- `enumerate(source, matcher, listener)` → selected `SCMSource`s plus `complete`. Generic navigator providers use
+- `enumerate(source, matcher, listener)` → selected `SCMSource`s plus `complete`. Gerrit uses
   `NavigatorEnumerator` (`SCMNavigator.visitSources` + `SCMSourceObserver`, advertising exact targets through
-  `getIncludes()`). Upstream pagination and rate limiting are reused. Any exception makes the result incomplete:
+  `getIncludes()`); hosted providers call their REST API directly (their plugins' navigators need an owner item). Any exception makes the result incomplete:
   absence is then never inferred.
 - `head(branch)` → `SCMHead` for `SCMSource.fetch(head)` (explicit `refs/heads/` semantics).
 - `checkoutRemote(...)` → administrator-bound checkout URL.
@@ -140,6 +140,33 @@ it would bind discovery credentials (e.g. Gerrit HTTP vs SSH checkout).
 - Credentials must reach an `https://` URL (a literal loopback address is accepted for the REST listing only);
   manifests are read with Git over the default checkout remote, with the same credentials, which always needs
   `https://`.
+
+## Gitea notes (verified against gitea 286.v0740a_413c1eb_)
+
+- `url` (required) must be a server configured in the Gitea plugin (*Manage Jenkins → System → Gitea Servers*).
+- `organization` (an organization or a user) is required; repository identifiers are `organization/name`,
+  case-insensitive. `EXPLICIT` looks each repository up directly.
+- Discovery credentials: **Username with password** (password or access token); empty lists anonymously. A
+  login the server rejects fails the listing, never falls back to an anonymous one. For an account with two-factor
+  authentication, put a personal access token in the password field: no one-time code is sent.
+- Repositories are listed through the Gitea REST API (`/api/v1/orgs|users/<organization>/repos`) on `url` only:
+  pages are numbered locally while the server announces a next one (an empty page may precede more), because the
+  plugin's client follows the server's next-page links, with the credentials, to any host. Redirects are never
+  followed; each response is bounded in time, body included, and capped at 8 MiB. Git reads and checkouts are the
+  git plugin's, which follows Gitea's redirect from a transferred repository's old URL: a rescan does not stop
+  existing jobs (the old name is reported as not returned, and its jobs are kept). When a repository leaves the
+  organization, disable its jobs, then exclude its old identifier so that the next scan applies
+  `orphanedJobAction`.
+- Manifests are read with the git plugin over `<url>/<organization>/<repository>.git` with the same credentials;
+  with discovery credentials, that needs `https://` (a literal loopback address is accepted for the REST listing
+  only).
+- Token scopes: `read:repository`, plus `read:user` to list a user's repositories (`read:organization` for an
+  organization's); a token without `read:user` can still look up `EXPLICIT` names.
+- If the server requires sign-in to explore (Gitea 1.24 checks its sign-in settings on user routes), listing a
+  user's repositories, public ones included, answers HTTP 401: set discovery credentials for a personal account, or
+  select its public repositories with `EXPLICIT`. A server that allows anonymous browsing lists them without.
+- `includeArchived: false` / `includeForks: false` exclude archived / forked repositories (default: included);
+  their existing jobs then follow `orphanedJobAction`.
 
 ## Real provider smoke tests
 

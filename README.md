@@ -34,7 +34,6 @@ Configure a source with JCasC (see [examples/jcasc/jenkins.yaml](examples/jcasc/
 
 ## Status
 
-v1 milestone: Gerrit, GitHub, GitLab, Bitbucket and generic Git providers, all four selection modes, YAML v1 + schemas, native provisioning,
+v1 milestone: Gerrit, GitHub, GitLab, Bitbucket, Gitea and generic Git providers, all four selection modes, YAML v1 + schemas, native provisioning,
 branch separation, post-sync with watch paths and first-build parameter bootstrap, ownership/adoption, drift and
-orphan handling, periodic/manual scans, dry run and the Manage Jenkins page. The Gitea adapter is
-designed (same adapter interface) but not implemented yet; see [docs/providers.md](docs/providers.md).
+orphan handling, periodic/manual scans, dry run and the Manage Jenkins page. See [docs/providers.md](docs/providers.md).
