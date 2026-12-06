@@ -5,7 +5,7 @@
 | `gerrit` | `gerrit-code-review` | **Supported** (first end-to-end provider) | `GerritSCMNavigator`, paginated REST | sources built per project, no listing | git plugin `SCMFileSystem` (controller-side cache fetch) | not exposed → reported unsupported |
 | `git` | `git` (required) | **Supported** | administrator-declared `remotes` (authoritative) | yes | git plugin `SCMFileSystem` | n/a |
 | `github` | `github-branch-source` | **Supported** | REST API over `organization` (org or user) | one lookup per target | git plugin `SCMFileSystem` over the clone URL | `includeArchived`, `includeForks` |
-| `gitlab` | `gitlab-branch-source` | Planned | `GitLabSCMNavigator` | navigator includes | yes | archived/fork |
+| `gitlab` | `gitlab-branch-source` | **Supported** | REST API over `group` and its subgroups | one lookup per target (anonymous with `includeArchived: false`: the group listing) | git plugin `SCMFileSystem` over the clone URL | `includeArchived` |
 | `bitbucket` | `cloudbees-bitbucket-branch-source` | Planned | `BitbucketSCMNavigator` | navigator includes | yes | fork |
 | `gitea` | `gitea` | Planned | `GiteaSCMNavigator` | navigator includes | yes | archived/fork |
 
@@ -87,6 +87,35 @@ it would bind discovery credentials (e.g. Gerrit HTTP vs SSH checkout).
   as deleted.
 - Credentials must reach an `https://` API URL (a literal loopback address is accepted for API calls only:
   manifest reads with credentials always need `https://`, Git honoring proxies of its own).
+
+## GitLab notes (verified against gitlab-branch-source 750.v73c84b_04428f)
+
+- The server must be configured in the GitLab plugin (*Manage Jenkins → System → GitLab*); the source's `url`
+  selects it by server URL (empty: `https://gitlab.com`).
+- `group` is required; its subgroups are included, and `EXPLICIT` looks each project up directly, except
+  anonymously with `includeArchived: false`: GitLab's anonymous project details omit the archived flag, so the
+  whole group is listed instead (set a discovery token for direct lookups). Repository
+  identifiers are full project paths (`group/subgroup/project`), case-sensitive.
+- Manifests are read from GitLab's own HTTP clone URL (`http_url_to_repo`), which honors a custom clone root
+  such as `/git/`, but only on the configured server; when it differs from `<url>/<project>.git`, set
+  `checkoutUrlTemplate` so that jobs check out from it too.
+- Projects are listed through the GitLab REST API (`/api/v4`) on `url` only, never following a redirect (the
+  token header would follow it to another host); each response is bounded in time, body included, and capped at
+  8 MiB. Git reads and checkouts are the git plugin's: after a group or project rename, GitLab redirects the old
+  Git remotes, and existing jobs keep fetching from the new path (a failed listing of the old group keeps them).
+  Disable the affected jobs before a namespace move, and check the source and checkout URLs before enabling them
+  again.
+- `group` is the group's **full path** (e.g. `acme/platform`), not its ID (refused); it is the only scope: projects merely
+  shared with the group are left out.
+- Discovery credentials: a **GitLab Personal Access Token** or **GitLab Group Access Token** credential
+  (`read_api`, `read_repository`) from the global store, used for the listing and, over HTTPS, for manifest reads; it must reach an `https://` URL (a literal
+  loopback address is accepted for API calls only). The GitLab server's own credentials are never used: without `credentialsId` the source is
+  anonymous, and generated jobs get `checkoutCredentialsId` (or `credentialsId`) as for any provider.
+- `includeArchived: false` excludes archived projects (default: included); their existing jobs then follow
+  `orphanedJobAction`. Forks cannot be filtered.
+- A repository outside the current `group` is no longer declared: pending automatic builds from a previous group
+  are refused.
+- Default checkout remote: `<url>/<repository>.git`; use `checkoutUrlTemplate` for SSH.
 
 ## Real provider smoke tests
 

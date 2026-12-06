@@ -54,6 +54,10 @@ final class RestClient implements AutoCloseable {
     }
 
     record Response(int status, String body, HttpHeaders headers) {
+        String header(String name) {
+            return headers.firstValue(name).orElse("");
+        }
+
         /** Whether a {@code Link} header announces a next page; its URL itself is never followed. */
         boolean nextLink() {
             // the parameters after each target only (a URL may itself hold "rel=next"), and the rel parameter's
@@ -151,11 +155,16 @@ final class RestClient implements AutoCloseable {
     }
 
     Response get(String path) throws IOException, InterruptedException {
+        return get(path, credentialHeaders);
+    }
+
+    /** With these credential headers instead: e.g. the credentials resolved for this very path. */
+    Response get(String path, Map<String, String> headers) throws IOException, InterruptedException {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(base + path))
                 .timeout(Duration.ofSeconds(60))
                 .header("Accept", "application/json");
         try {
-            credentialHeaders.forEach(req::header);
+            headers.forEach(req::header);
         } catch (IllegalArgumentException e) {
             // the JDK's message quotes the value: never reported, it may be the token itself
             throw new IOException("the discovery credentials hold an invalid character (e.g. a line break)");
