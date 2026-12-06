@@ -106,15 +106,30 @@ public class GerritProviderAdapter extends ProviderAdapter {
                 : ((GerritSCMSource) src).getRemote();
     }
 
+    /** A token or password, which reads also send over HTTPS: only "Username with password" fits. */
     @Override
-    public List<String> validate(DiscoverySource s) {
-        List<String> errors = new ArrayList<>(super.validate(s));
+    public com.cloudbees.plugins.credentials.CredentialsMatcher discoveryCredentials() {
+        return com.cloudbees.plugins.credentials.CredentialsMatchers.instanceOf(
+                com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials.class);
+    }
+
+    /** Checked by {@link #validate} and the form's own Gerrit rule (Git reads never send a password over http://). */
+    @Override
+    public String refusesCredentials(String url) {
+        return null;
+    }
+
+    /** Refused when saved too: every scan would refuse the source. */
+    @Override
+    public List<String> scopeErrors(DiscoverySource s) {
+        List<String> errors = new ArrayList<>(super.scopeErrors(s));
         if (s.getUrl() == null) {
             errors.add("type gerrit requires url");
         }
-        String creds = DiscoverySource.checkDiscoveryCredentials(type(), s.getCredentialsId(), s.getUrl());
-        if (creds != null) {
-            errors.add(creds);
+        if (s.getUrl() != null && s.getCredentialsId() != null && !DiscoverySource.secureForGitPasswords(s.getUrl())) {
+            // manifests are read with Git at this URL, and Git never gets a password over plain HTTP
+            errors.add("with discovery credentials, url must be https:// (Git reads never send them over plain"
+                    + " http://; the loopback exception only covers Test connection)");
         }
         return errors;
     }

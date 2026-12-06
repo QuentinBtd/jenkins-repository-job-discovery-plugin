@@ -389,6 +389,190 @@ class AuditFixesTest extends LocalSourceTestBase {
         assertTrue(p.getProperty(ManagedJobProperty.class).postSync.reasons.contains("manual"));
     }
 
+    /** A recorded plain-HTTP checkout (e.g. saved before the upgrade) is never read; a repaired live one runs. */
+    @Test
+    void repairedCheckoutIsPostSynced() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        source(s -> {});
+        scan();
+        WorkflowJob job = job("f/p");
+        ManagedJobProperty p = job.getProperty(ManagedJobProperty.class);
+        p.remote = "http://127.0.0.1:9/app.git";
+        p.credentialsId = "creds";
+        p.seal();
+        job.save();
+        // a recorded plain-HTTP remote is never read; the live checkout, repaired, is what runs: allowed
+        assertEquals(200, post("postSync?item=f/p"));
+        j.waitUntilNoActivity();
+        assertNotNull(job.getLastBuild());
+    }
+
+    /** The live checkout is what runs: an operator's plain-HTTP edit kept under REPORT is refused too. */
+    @Test
+    void plainHttpLiveCheckoutIsNeverPostSynced() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        source(s -> {});
+        scan();
+        WorkflowJob job = job("f/p");
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        // a second remote: no longer a checkout ScmFields reads, still checked
+                        List.of(
+                                new hudson.plugins.git.UserRemoteConfig(
+                                        "https://example.invalid/app.git", "upstream", null, "creds"),
+                                new hudson.plugins.git.UserRemoteConfig(
+                                        "http://127.0.0.1:9/app.git", null, null, "creds")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertEquals(409, post("postSync?item=f/p"));
+        assertEquals(0, j.jenkins.getQueue().getItems().length);
+        assertNull(job.getLastBuild());
+        // a blank remote with credentials cannot be checked: refused as well
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig("", null, null, "creds")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertEquals(409, post("postSync?item=f/p"));
+        // a subclass of the Pipeline-from-SCM definition still checks out its SCM: checked too
+        job.setDefinition(new EditedDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig(
+                                "http://127.0.0.1:9/app.git", null, null, "creds")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertEquals(409, post("postSync?item=f/p"));
+        assertNull(job.getLastBuild());
+        // a variable may expand to http:// at checkout: refused as well
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig("${REMOTE}/app.git", null, null, "creds")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertEquals(409, post("postSync?item=f/p"));
+        assertNull(job.getLastBuild());
+    }
+
+    /** A variable confined to the path of a fixed https:// host is checked like any remote. */
+    @Test
+    void variableInAFixedHttpsPathIsAllowed() throws Exception {
+        WorkflowJob job = j.createProject(WorkflowJob.class, "vars");
+        for (Map.Entry<String, Boolean> e : Map.of(
+                        "https://git.example.com/team/${PROJECT}.git", false,
+                        "git@github.com:acme/${PROJECT}.git", false,
+                        "build-host:team/${PROJECT}.git", false,
+                        "https:${X}", true,
+                        "git@${HOST}:acme/app.git", true,
+                        "${REMOTE}/app.git", true,
+                        "https://${HOST}/app.git", true,
+                        "http://git.example.com/team/${PROJECT}.git", true,
+                        "http://u:p@127.0.0.1:9/app.git", true)
+                .entrySet()) {
+            job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                    new hudson.plugins.git.GitSCM(
+                            List.of(new hudson.plugins.git.UserRemoteConfig(e.getKey(), null, null, "creds")),
+                            List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                            null,
+                            null,
+                            List.of()),
+                    "Jenkinsfile"));
+            assertEquals(e.getValue(), io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job) != null, e.getKey());
+        }
+        // a subclass of the YAML Pipeline-from-SCM definition checks out its SCM too: checked
+        job.setDefinition(new EditedYaml(
+                "p.yaml",
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig("http://127.0.0.1:9/app.git", null, null, "c")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                false));
+        assertTrue(io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job) != null);
+        // a variable supplying the whole URL, without a credentials ID: it may hold a password, refused as well
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig("${REMOTE}", null, null, null)),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertTrue(io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job) != null);
+        // a password after a variable scheme, without a credentials ID: refused as well
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig(
+                                "${S}://u:p@git.example.com/app.git", null, null, null)),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertTrue(io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job) != null);
+        // an anonymous plain-HTTP remote whose path holds "name:tag@": no password sent, allowed
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig(
+                                "http://git.example/team/build:release@v2.git", null, null, null)),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        org.junit.jupiter.api.Assertions.assertFalse(io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job) != null);
+        // an https:// remote whose credentials go to submodules too: their URLs cannot be checked, refused
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig(
+                                "https://git.example.com/app.git", null, null, "c")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of(new hudson.plugins.git.extensions.impl.SubmoduleOption(
+                                false, false, false, null, null, true))),
+                "Jenkinsfile"));
+        String why = io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job);
+        assertTrue(why != null && why.contains("submodules"), why);
+        // a password in a plain-HTTP URL, without a credentials ID: refused as well
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig(
+                                "http://u:p@127.0.0.1:9/app.git", null, null, null)),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        assertTrue(io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job) != null);
+    }
+
+    /** An operator's own definition built on the YAML Pipeline-from-SCM one. */
+    public static class EditedYaml extends io.jenkins.plugins.pipeline.PipelineAsYamlScmFlowDefinition {
+        public EditedYaml(String path, hudson.scm.SCM scm, boolean lightweight) {
+            super(path, scm, lightweight);
+        }
+    }
+
+    /** An operator's own definition built on Pipeline-from-SCM. */
+    public static class EditedDefinition extends org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition {
+        public EditedDefinition(hudson.scm.SCM scm, String scriptPath) {
+            super(scm, scriptPath);
+        }
+    }
+
     /** A build the queue refuses is reported, not shown as queued. */
     @Test
     void refusedBuildIsReported() throws Exception {

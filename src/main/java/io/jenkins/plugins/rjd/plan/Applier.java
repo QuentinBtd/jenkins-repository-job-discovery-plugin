@@ -52,6 +52,8 @@ public final class Applier {
     /** Adoption policy of the plan being applied; null means adoption is refused. */
     private io.jenkins.plugins.rjd.config.ReconciliationSettings reconciliation;
 
+    private boolean caseSensitive = true;
+
     /** Items whose update failed: their later actions (notably builds) are skipped in this apply. */
     private final java.util.Set<String> failedItems = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
@@ -66,6 +68,7 @@ public final class Applier {
      */
     public List<String> apply(Plan plan, java.util.function.BooleanSupplier stillCurrent) throws InterruptedException {
         this.reconciliation = plan.reconciliation;
+        this.caseSensitive = plan.caseSensitive;
         this.retryOf = plan.retryOf;
         this.destinations = plan.destinations;
         this.releasedFolderOwners = plan.releasedFolderOwners;
@@ -423,7 +426,7 @@ public final class Applier {
             // the job may have been redefined since planning: adopt only what still matches the policy now
             String why = reconciliation == null
                     ? "no adoption policy"
-                    : Planner.adoptable(job, a.job(), a.repository(), reconciliation);
+                    : Planner.adoptable(job, a.job(), a.repository(), reconciliation, caseSensitive);
             if (why != null) {
                 skip(a, "no longer adoptable: " + why);
                 return;
@@ -723,6 +726,70 @@ public final class Applier {
     public static String liveDefinition(WorkflowJob job) {
         ScmFields f = ScmFields.read(job);
         return f == null || f.checkoutOptions() != null ? null : f.toString();
+    }
+
+    /**
+     * Why the live checkout must not run with credentials, or null: a credentialed remote over plain HTTP, one that
+     * cannot be verified (blank, or holding a variable expanded at checkout), or submodules given the parent's
+     * credentials. The live one:
+     * an operator's edit kept under REPORT or IGNORE is what runs, whatever discovery recorded.
+     */
+    public static String unsafeCheckout(WorkflowJob job) {
+        // any Pipeline-from-SCM definition, Groovy or YAML, a subclass included: whatever it does with the file, it
+        // checks out this SCM
+        org.jenkinsci.plugins.workflow.flow.FlowDefinition definition = job.getDefinition();
+        hudson.scm.SCM scm = definition instanceof org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition d
+                ? d.getScm()
+                : yaml(definition) ? YamlDefinition.source(definition).scm() : null;
+        if (scm instanceof hudson.plugins.git.GitSCM git) {
+            // submodules given the parent's credentials: their URLs (in the repository) cannot be checked here
+            boolean forwarded = git.getExtensions().stream()
+                    .anyMatch(e -> e instanceof hudson.plugins.git.extensions.impl.SubmoduleOption so
+                            && !so.isDisableSubmodules()
+                            && so.isParentCredentials());
+            if (forwarded
+                    && git.getUserRemoteConfigs().stream()
+                            .anyMatch(r -> hudson.Util.fixEmptyAndTrim(r.getCredentialsId()) != null
+                                    || io.jenkins.plugins.rjd.resolve.Resolver.embedsCredentials(r.getUrl()))) {
+                return "the job forwards its credentials to submodules, whose URLs cannot be verified: disable"
+                        + " \"Use credentials from default remote of parent repository\" first";
+            }
+            // every remote, whatever the branches: a second remote is fetched with its own credentials too
+            for (hudson.plugins.git.UserRemoteConfig r : git.getUserRemoteConfigs()) {
+                // a variable may expand to http:// at checkout: never trusted with credentials either
+                String url = r.getUrl();
+                // a variable may expand to http:// or another host at checkout: only one in the path after a fixed
+                // scheme and host is checked like the rest
+                boolean variable = url != null && url.contains("$");
+                String fixed = variable ? url.substring(0, url.indexOf('$')) : url;
+                // a password in the URL itself counts as credentials too
+                // (a variable scheme or host, which could supply one, is refused below whatever the credentials)
+                boolean credentials = hudson.Util.fixEmptyAndTrim(r.getCredentialsId()) != null
+                        || io.jenkins.plugins.rjd.resolve.Resolver.embedsCredentials(url);
+                // a variable outside the path (after scheme://host/ or Git's [user@]host:path spelling, with a fixed
+                // path start: right after the colon it could expand to "//another-host") may supply the whole URL,
+                // a password included: refused whatever the credentials ID
+                if (variable && !fixed.matches("(?i)[a-z][a-z0-9+.-]*://[^/]+/.*|([^@/:]+@)?[^@/:]+:[^/].*")) {
+                    return "the job's remote holds a variable outside its path: fix its scheme and host first";
+                }
+                if (credentials
+                        && (fixed == null
+                                || !io.jenkins.plugins.rjd.config.DiscoverySource.secureForGitPasswords(fixed))) {
+                    return "the job checks out over plain http:// with credentials: use https:// or SSH first";
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The optional YAML definition or a subclass of it, by name: its class exists only with that plugin. */
+    private static boolean yaml(Object definition) {
+        for (Class<?> c = definition == null ? null : definition.getClass(); c != null; c = c.getSuperclass()) {
+            if (c.getName().equals(YamlDefinition.CLASS)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @return whether the job's supported definition checks out lightweight, or null for any other definition */

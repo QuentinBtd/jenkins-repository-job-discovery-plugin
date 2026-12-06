@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -244,13 +243,16 @@ public final class ScanService {
         Map<String, SCMSource> repos = new java.util.TreeMap<>(en.repositories());
         if (only != null) {
             repos.keySet().retainAll(Set.of(matcher.normalize(only)));
-            if (repos.isEmpty()) {
+            // seen but filtered out (e.g. archived): planned like in a full scan, so its jobs follow the orphan policy
+            // only a complete listing confirms it: a partial one may hold an answer a later page would replace
+            boolean excluded = en.confirmedExclusions().contains(matcher.normalize(only));
+            if (repos.isEmpty() && !excluded) {
                 // never report a repository as checked when it was not read
                 rec.outcome = "FAILURE";
-                rec.addError(
-                        en.complete()
-                                ? "repository " + only + " was not found in source " + s.getName()
-                                : "repository " + only + " could not be found: the repository listing was incomplete");
+                if (!en.complete()) {
+                    // when complete, the listing already reported it as selected but not found
+                    rec.addError("repository " + only + " could not be found: the repository listing was incomplete");
+                }
                 return;
             }
         }
@@ -261,8 +263,8 @@ public final class ScanService {
             r.errors.forEach(e -> rec.addError(r.repository + ": " + e));
             r.warnings.forEach(w -> rec.addWarning(r.repository + ": " + w));
         }
-        Set<String> enumerated =
-                en.complete() && only == null ? new TreeSet<>(en.repositories().keySet()) : null;
+        // a targeted scan only reaches here with its repository read, or seen and filtered out (then absent)
+        Set<String> enumerated = en.complete() ? repos.keySet() : null;
         Set<String> scope = only == null ? null : Set.of(matcher.normalize(only));
         String name = s.getName();
         java.util.function.BooleanSupplier stillCurrent = () -> {
@@ -279,8 +281,15 @@ public final class ScanService {
                         results,
                         enumerated,
                         scope,
-                        repo -> adapter.listingIsAuthoritative() || !matcher.matches(repo))
+                        repo -> adapter.listingIsAuthoritative()
+                                || !matcher.matches(repo)
+                                // seen but filtered out (a complete listing's, or a direct lookup's), or e.g. the
+                                // previous group of a GitLab source, is out of scope, not a lost access
+                                || en.excluded().contains(repo)
+                                || !adapter.inScope(s, repo))
                 // a dry run plans from the same recovered state, computed without saving: both show the same builds
+                // confirmed exclusions act even when another repository failed (a direct lookup's answer is final)
+                .excluding(en.confirmedExclusions())
                 .simulatingRecovery(dryRun)
                 .plan();
         if (dryRun && !stillCurrent.getAsBoolean()) {
@@ -327,6 +336,26 @@ public final class ScanService {
      *
      * @return null when it did not finish (the reason is recorded)
      */
+    /**
+     * Reports each selected exact name a complete listing did not return (scans and previews alike). Errors only:
+     * whether all pages were read is unchanged, and the planner decides per repository what absence means.
+     */
+    static Enumeration withMissingTargets(Enumeration en, RepositoryMatcher m) {
+        if (en == null || !en.complete() || m.targets() == null) {
+            return en;
+        }
+        List<String> errors = new ArrayList<>(en.errors());
+        for (String t : m.targets()) { // already sorted
+            if (m.matches(t)
+                    && !en.repositories().containsKey(t)
+                    && !en.excluded().contains(t)) {
+                errors.add(
+                        t + ": selected but not found in the source, or not readable with its discovery credentials");
+            }
+        }
+        return new Enumeration(en.repositories(), true, errors, en.excluded());
+    }
+
     public static Enumeration list(
             EffectiveSource es,
             ProviderAdapter adapter,
@@ -366,7 +395,7 @@ public final class ScanService {
             return null;
         }
         try {
-            return f.get(timeout, java.util.concurrent.TimeUnit.SECONDS);
+            return withMissingTargets(f.get(timeout, java.util.concurrent.TimeUnit.SECONDS), m);
         } catch (java.util.concurrent.TimeoutException e) {
             overdue.set(true);
             giveUp(f, claimed, name, overdue);
@@ -409,6 +438,15 @@ public final class ScanService {
         String name = es.name();
         Map<String, java.util.concurrent.Callable<RepositoryResult>> tasks = new java.util.TreeMap<>();
         repos.forEach((repo, src) -> tasks.put(repo, () -> {
+            if (src instanceof jenkins.plugins.git.AbstractGitSCMSource git
+                    && git.getCredentialsId() != null
+                    && !io.jenkins.plugins.rjd.config.DiscoverySource.secureForGitPasswords(git.getRemote())) {
+                return failed(
+                        es,
+                        repo,
+                        "manifest reads would send the discovery credentials over plain http:// to "
+                                + redact(git.getRemote()) + ": use https:// or SSH");
+            }
             IN_FLIGHT_READS.merge(name, 1, Integer::sum);
             try (ACLContext ignored = ACL.as2(ACL.SYSTEM2);
                     ScmBranchReader reader = new ScmBranchReader(src, adapter, listener)) {
@@ -491,8 +529,8 @@ public final class ScanService {
         // a username marked secret is never copied into scan history
         String user = c.isUsernameSecret() ? "" : ", user '" + c.getUsername() + "'";
         return "credentials '" + id + "' (" + c.getDescriptor().getDisplayName() + user
-                + ") were sent and rejected by the server: check that password is the Gerrit HTTP password of that"
-                + " user and that Gerrit accepts it for Git over HTTP";
+                + ") were sent and rejected by the server: check that this password or token may read the"
+                + " repository over Git on that host (Gerrit: the HTTP password, not the account password)";
     }
 
     /** Short, actionable text for a read failure; the full cause goes to the log. */
@@ -511,8 +549,8 @@ public final class ScanService {
             java.util.regex.Matcher m =
                     java.util.regex.Pattern.compile("for '([^']+)'").matcher(msg);
             return "authentication refused by the server" + (m.find() ? " for " + m.group(1) : "")
-                    + ": check the source's discovery credentials (Gerrit: \"Username with password\" holding the"
-                    + " Gerrit HTTP password, not an SSH key)";
+                    + ": check that the source's discovery credentials may read the repository over Git on that host"
+                    + " (Gerrit: \"Username with password\" holding the HTTP password, not an SSH key)";
         }
         String first = msg.lines()
                 .filter(l -> !l.isBlank())
@@ -577,6 +615,9 @@ public final class ScanService {
         DiscoverySource s = RepositoryJobDiscoveryConfiguration.get().getSource(source);
         if (s == null || remote == null || branch == null) {
             return null;
+        }
+        if (credentialsId != null && !DiscoverySource.secureForGitPasswords(remote)) {
+            return null; // e.g. a job saved before plain-HTTP checkouts were refused: its password is never sent
         }
         long timeout =
                 RepositoryJobDiscoveryConfiguration.get().effective(s).scan().getTimeoutSeconds();

@@ -102,6 +102,20 @@ class ResolverTest {
         assertEquals(List.of("example", "team_run", "team_run/jenkins"), folders);
     }
 
+    /** Checkout credentials are never bound to a plain-HTTP remote, loopback included. */
+    @Test
+    void checkoutCredentialsNeverGoOverPlainHttp() throws Exception {
+        EffectiveSource es = source(s -> {});
+        RepositoryResult r = new Resolver(es, "team/app", "http://git.internal/team/app.git", example()).resolve();
+        assertTrue(r.errors.stream().anyMatch(e -> e.contains("plain http://")), r.errors.toString());
+        assertTrue(r.jobs.isEmpty());
+        // loopback too: an agent's Git may go through a proxy of its own
+        r = new Resolver(es, "team/app", "http://127.0.0.1:8080/team/app.git", example()).resolve();
+        assertTrue(r.errors.stream().anyMatch(e -> e.contains("plain http://")), r.errors.toString());
+        r = new Resolver(es, "team/app", "https://git.internal/team/app.git", example()).resolve();
+        assertTrue(r.errors.isEmpty(), r.errors.toString());
+    }
+
     @Test
     void missingJenkinsfileOnExecutionBranchIsAnItemError() throws Exception {
         FakeRepo repo = example();

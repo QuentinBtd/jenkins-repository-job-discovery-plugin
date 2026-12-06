@@ -116,6 +116,14 @@ public final class Resolver {
                     + " and select checkout credentials (checkoutCredentialsId) instead; jobs left untouched");
             return result;
         }
+        if (source.checkoutCredentialsId() != null
+                && remote != null
+                && !io.jenkins.plugins.rjd.config.DiscoverySource.secureForGitPasswords(remote)) {
+            // jobs would send the checkout password (or the inherited discovery token) in clear
+            result.errors.add("the checkout URL of " + repository + " is plain http:// while checkout credentials"
+                    + " are set: use https:// or SSH; jobs left untouched");
+            return result;
+        }
         String configBranch = source.configBranch();
         if (configBranch == null) {
             result.errors.add("configBranch is not set for source " + source.name() + " or in defaults");

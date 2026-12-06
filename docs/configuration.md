@@ -19,10 +19,10 @@ unclassified:
     defaults: { ...layer... }       # global defaults
     sources:
       - name: internal-gerrit       # unique, stable: [A-Za-z0-9._-]{1,64}; part of job ownership identity
-        type: gerrit                # gerrit | git (github, gitlab, bitbucket, gitea: planned)
+        type: gerrit                # gerrit | git | github (gitlab, bitbucket, gitea: planned)
         enabled: true
         url: https://gerrit.example.com
-        organization: ...           # provider scope (GitHub, Gitea, Bitbucket) – planned providers
+        organization: ...           # provider scope (GitHub; Gitea, Bitbucket: planned)
         group: ...                  # provider scope (GitLab) – planned provider
         credentialsId: gerrit-http  # discovery: API listing and lightweight reads
         checkoutCredentialsId: gerrit-ssh   # bound into generated jobs (defaults to credentialsId)
@@ -55,12 +55,12 @@ A *layer* (in `defaults` or a source) contains, all optional, overridden field b
 ## Repository selection
 
 Identifiers are provider-qualified, normalized paths such as `group/subgroup/project` (no leading/trailing `/`).
-Gerrit and Git are case-sensitive; GitHub/Gitea/Bitbucket will be case-insensitive. **Exclusions always win.**
+Gerrit and Git are case-sensitive; GitHub is case-insensitive (Gitea and Bitbucket will be). **Exclusions always win.**
 
 | Mode | `includes` | `excludes` |
 | --- | --- | --- |
 | `ALL` | must be empty | Ant globs |
-| `EXPLICIT` | exact identifiers (required); targeted lookups, no instance-wide listing | exact identifiers |
+| `EXPLICIT` | exact identifiers (required); targeted lookups, no listing of the whole scope; a name not found is reported | exact identifiers |
 | `ANT` | Ant globs (required): `*`/`?` within a segment, `**` across segments | Ant globs |
 | `REGEX` | Java regexes (required), whole-identifier match | Java regexes |
 

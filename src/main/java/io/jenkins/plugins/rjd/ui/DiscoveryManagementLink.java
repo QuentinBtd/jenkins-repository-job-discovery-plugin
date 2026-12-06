@@ -41,6 +41,16 @@ public class DiscoveryManagementLink extends ManagementLink {
     /** Repository names a preview keeps for display; the count stays complete. */
     public static final int PREVIEW_NAMES = 500;
 
+    /** Errors shown by a preview: a long wrong list must not make the page large. */
+    static final int PREVIEW_ERRORS = 20;
+
+    /** The first {@link #PREVIEW_ERRORS} messages, then how many more there are. */
+    public static String capped(List<String> errors) {
+        int more = errors.size() - PREVIEW_ERRORS;
+        return String.join("; ", errors.subList(0, Math.min(errors.size(), PREVIEW_ERRORS)))
+                + (more > 0 ? "; and " + more + " more" : "");
+    }
+
     /** An operator's request waits briefly for a branch-head read slot, then is told to try again. */
     static final long HEAD_SLOT_WAIT_MILLIS = 10_000;
 
@@ -269,7 +279,7 @@ public class DiscoveryManagementLink extends ManagementLink {
         // the same provider checks as a scan: a selection the scan would refuse is not shown as selected
         List<String> invalid = adapter.validate(s);
         if (!invalid.isEmpty()) {
-            lines.add("(invalid) " + ScanService.redact(String.join("; ", invalid)));
+            lines.add("(invalid) " + ScanService.redact(capped(invalid)));
             publish(source, generation, new Preview(generation, 0, lines));
             return HttpResponses.redirectToDot();
         }
@@ -284,13 +294,16 @@ public class DiscoveryManagementLink extends ManagementLink {
                     new hudson.util.StreamTaskListener(OutputStream.nullOutputStream(), StandardCharsets.UTF_8),
                     problems::add);
             if (en == null) {
-                lines.add("(incomplete) " + String.join("; ", problems));
+                lines.add("(incomplete) " + capped(problems));
             } else {
                 // the count is complete; only so many names are kept for the page, refreshed during scans
                 count = en.repositories().size();
                 en.repositories().keySet().stream().limit(PREVIEW_NAMES).forEach(lines::add);
                 if (!en.complete()) {
-                    lines.add("(incomplete) " + String.join("; ", en.errors()));
+                    lines.add("(incomplete) " + capped(en.errors()));
+                } else if (!en.errors().isEmpty()) {
+                    // e.g. a selected name the provider did not return: shown before the first scan reports it
+                    lines.add("(warning) " + capped(en.errors()));
                 }
             }
         } catch (ScanService.ListingBusyException e) {
@@ -343,6 +356,13 @@ public class DiscoveryManagementLink extends ManagementLink {
         String remote = p.remote;
         String credentialsId = p.credentialsId;
         String branch = p.branch;
+        // the live checkout: what runs, even after a kept edit (the recorded one is only read for the branch head,
+        // and checkoutHead refuses it over plain http:// itself)
+        String unsafe = io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job);
+        if (unsafe != null) {
+            // e.g. a job saved before such checkouts were refused: its build would send the password in clear
+            return HttpResponses.errorWithoutStack(409, unsafe);
+        }
         // the live checkout is the one sealed (a REPORT/IGNORE edit may differ): only then is the branch read and
         // recorded as what the build runs
         boolean sealedLive = liveIsSealed(job, p);

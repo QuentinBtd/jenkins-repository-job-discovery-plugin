@@ -4,13 +4,19 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `gerrit` | `gerrit-code-review` | **Supported** (first end-to-end provider) | `GerritSCMNavigator`, paginated REST | sources built per project, no listing | git plugin `SCMFileSystem` (controller-side cache fetch) | not exposed → reported unsupported |
 | `git` | `git` (required) | **Supported** | administrator-declared `remotes` (authoritative) | yes | git plugin `SCMFileSystem` | n/a |
-| `github` | `github-branch-source` | Planned | `GitHubSCMNavigator` via the same adapter | navigator includes | yes | archived/fork |
+| `github` | `github-branch-source` | **Supported** | REST API over `organization` (org or user) | one lookup per target | git plugin `SCMFileSystem` over the clone URL | `includeArchived`, `includeForks` |
 | `gitlab` | `gitlab-branch-source` | Planned | `GitLabSCMNavigator` | navigator includes | yes | archived/fork |
 | `bitbucket` | `cloudbees-bitbucket-branch-source` | Planned | `BitbucketSCMNavigator` | navigator includes | yes | fork |
 | `gitea` | `gitea` | Planned | `GiteaSCMNavigator` | navigator includes | yes | archived/fork |
 
 A source with a planned or missing provider is reported on the status page and in the log at configuration time
 ("requires the X plugin" / "not supported in this release"); it never breaks JCasC loading.
+
+`EXPLICIT` names must be under the source's owner or group (others are refused at configuration time). An
+`EXPLICIT` name that a complete listing did not return (missing, or unreadable with the discovery credentials)
+is reported by the preview and the scan, without changing how the other repositories are handled. Identifiers of
+hosted providers start with the source's owner or group: once that changes, the previous one's jobs follow
+`orphanedJobAction` and its approved automatic builds are refused.
 
 ## Adapter contract
 
@@ -24,7 +30,12 @@ A source with a planned or missing provider is reported on the status page and i
 - `checkoutRemote(...)` → administrator-bound checkout URL.
 - `validate(source)` → configuration-time capability errors.
 
-Reads use `SCMFileSystem.of(source, head, revision)`. There is **no checkout fallback** in v1: a provider without
+Reads use `SCMFileSystem.of(source, head, revision)`. Hosted providers (GitHub, GitLab, Bitbucket, Gitea) only
+use their API to list repositories (GitHub, GitLab and Gitea through a small REST client that only calls the
+configured server, never follows redirects or next-page URLs, and bounds each response in time and size; it uses
+Jenkins' proxy and no-proxy hosts, but not proxy credentials); manifests are read with the git plugin over the clone URL and the discovery
+credentials, because their file systems can mistake a failed request for a missing file, follow symbolic links or
+read the branch instead of the resolved commit. Their navigators are not used either: they need an owner item. There is **no checkout fallback** in v1: a provider without
 lightweight file system support yields an explicit `UNSUPPORTED` error for the repository (items protected).
 
 Generated jobs always use a Git SCM (`GitSCM`, one remote, `refs/heads/<branch>`) built from the
@@ -37,8 +48,8 @@ it would bind discovery credentials (e.g. Gerrit HTTP vs SSH checkout).
   projects and does **not** honour `SCMSourceObserver.getIncludes()`, hence the direct per-project sources for
   `EXPLICIT`.
 - `url` is the Gerrit web base URL, e.g. `https://gerrit.example.com` (a trailing `/a/` is accepted and ignored).
-- With discovery credentials, `url` must be `https://` (literal loopback addresses such as `127.0.0.1` or `[::1]` excepted): the password is never
-  sent in clear. The credential must also be usable for that host (its credentials domain), otherwise the scan
+- With discovery credentials, `url` must be `https://`: manifests are read with Git at that URL, and Git never
+  sends a password over plain HTTP (Test connection alone accepts a literal loopback address such as `127.0.0.1`). The credential must also be usable for that host (its credentials domain), otherwise the scan
   fails before listing anything instead of silently listing only anonymous projects.
 - Discovery credentials must be **Username with password** holding the Gerrit **HTTP password**
   (Gerrit: *Settings → HTTP Credentials*), in the global scope. SSH keys are rejected for discovery; use them as
@@ -48,6 +59,34 @@ it would bind discovery credentials (e.g. Gerrit HTTP vs SSH checkout).
   URLs, so its sources are rebuilt this way.
 - A 404 for a targeted project is indistinguishable from missing permission: reported as an error, never as
   deletion.
+
+## GitHub notes (verified against github-branch-source 1988.v87ea_66346560)
+
+- `organization` (an organization or a user) is required; repository identifiers are `organization/name`,
+  case-insensitive.
+- `url` is the **API** URL: empty for github.com, `https://ghe.example.com/api/v3` for GitHub Enterprise.
+- Discovery credentials: **Username with password** holding a personal access token, or a GitHub App credential
+  whose repository access strategy specifies the owner (`organization`): manifest reads look it up again by ID,
+  without the organization to infer it from. Reads clone over HTTPS with the same credentials.
+- `EXPLICIT` looks each name up directly; a repository transferred to another owner is no longer part of the
+  source.
+- Known limitation: the REST calls never follow redirects, but Git reads and checkouts are the git plugin's, which
+  follows GitHub's redirect from a transferred repository's old URL. A rescan does not stop existing jobs: the
+  transferred name is reported as not returned (a lost access looks the same), and its jobs are kept. When a
+  repository leaves the organization, disable its jobs, then exclude its old identifier so that the next scan
+  applies `orphanedJobAction`.
+- `organization` may be a user: a token lists that user's own private repositories only when it belongs to that
+  user; for another user, their public repositories and those shared with the token's user are listed. An App
+  lists the repositories of its installation.
+- `includeArchived: false` / `includeForks: false` exclude archived / forked repositories (default: included).
+  Their existing jobs then follow `orphanedJobAction`: the repository is known to exist, so this is not a lost
+  access.
+- Default checkout remote: `https://<host>/<organization>/<name>.git`; use `checkoutUrlTemplate`
+  (e.g. `git@github.com:${repository}.git`) for SSH.
+- The listing only shows what the discovery account can read, so a repository missing from it is never treated
+  as deleted.
+- Credentials must reach an `https://` API URL (a literal loopback address is accepted for API calls only:
+  manifest reads with credentials always need `https://`, Git honoring proxies of its own).
 
 ## Real provider smoke tests
 

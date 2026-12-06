@@ -81,12 +81,23 @@ class YamlReadTest {
         ReconciliationSettings rs = new ReconciliationSettings();
         rs.setAdoptionPolicy(AdoptionPolicy.MATCH_SCM);
         job.setDefinition(new PipelineAsYamlScmFlowDefinition("p.yaml", git(), false));
-        assertNull(Planner.adoptable(job, desired("p.yaml", true), "app", rs));
-        assertNotNull(Planner.adoptable(job, desired("p.yaml", false), "app", rs), "YAML job, Groovy manifest");
+        assertNull(Planner.adoptable(job, desired("p.yaml", true), "app", rs, true));
+        assertNotNull(Planner.adoptable(job, desired("p.yaml", false), "app", rs, true), "YAML job, Groovy manifest");
         job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(git(), "p.yaml"));
-        assertNotNull(Planner.adoptable(job, desired("p.yaml", true), "app", rs), "Groovy job, YAML manifest");
+        assertNotNull(Planner.adoptable(job, desired("p.yaml", true), "app", rs, true), "Groovy job, YAML manifest");
         // a YAML definition saved without a path is a conflict, not an error stopping the scan
         job.setDefinition(new PipelineAsYamlScmFlowDefinition(null, git(), false));
-        assertNotNull(Planner.adoptable(job, desired("p.yaml", true), "app", rs));
+        assertNotNull(Planner.adoptable(job, desired("p.yaml", true), "app", rs, true));
+    }
+
+    /** An explicit adoption names the repository as the provider spells it: case-insensitive for GitHub. */
+    @Test
+    void explicitAdoptionFollowsTheProvidersCaseRule(JenkinsRule j) throws Exception {
+        WorkflowJob job = j.createProject(WorkflowJob.class, "p");
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setAdoptionPolicy(AdoptionPolicy.EXPLICIT);
+        rs.setAdoptions(List.of(new io.jenkins.plugins.rjd.config.ExplicitAdoption("p", "Acme/Tools")));
+        assertNull(Planner.adoptable(job, desired("p.yaml", true), "acme/tools", rs, false));
+        assertNotNull(Planner.adoptable(job, desired("p.yaml", true), "acme/tools", rs, true), "generic Git");
     }
 }

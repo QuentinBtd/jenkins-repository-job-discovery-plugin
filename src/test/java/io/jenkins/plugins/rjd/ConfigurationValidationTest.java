@@ -80,6 +80,14 @@ class ConfigurationValidationTest extends LocalSourceTestBase {
             s.setCredentialsId(c[1]);
             s.setConfigBranch("master");
             s.setRepositories(new RepositorySelection(SelectionMode.ALL, List.of(), List.of()));
+            if (c[0].startsWith("http:")) {
+                // refused when saved, as every scan would refuse it
+                IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(
+                        IllegalArgumentException.class,
+                        () -> RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s)));
+                assertTrue(e.getMessage().contains(c[2]), e.getMessage());
+                continue;
+            }
             RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s));
             ScanRecord r = ScanService.scan("g", null, false, "test");
             assertEquals("FAILURE", r.outcome, c[0]);
@@ -228,9 +236,10 @@ class ConfigurationValidationTest extends LocalSourceTestBase {
                 .getCredentials()
                 .add(new com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl(
                         com.cloudbees.plugins.credentials.CredentialsScope.GLOBAL, "http", null, "jenkins", "pw"));
+        // credentials deleted since the source was saved: the preview reports the problem, never a listing
         DiscoverySource s = new DiscoverySource("g", "gerrit");
-        s.setUrl("http://gerrit.invalid");
-        s.setCredentialsId("http");
+        s.setUrl("https://gerrit.invalid");
+        s.setCredentialsId("deleted");
         s.setConfigBranch("master");
         s.setRepositories(new RepositorySelection(SelectionMode.ALL, List.of(), List.of()));
         RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s));
@@ -239,19 +248,18 @@ class ConfigurationValidationTest extends LocalSourceTestBase {
         link.doPreview("g");
         List<String> lines = link.previewRecord("g").lines();
         assertEquals(1, lines.size(), lines.toString());
-        assertTrue(lines.get(0).contains("(invalid)") && lines.get(0).contains("https://"), lines.toString());
+        assertTrue(lines.get(0).contains("(invalid)") && lines.get(0).contains("not found"), lines.toString());
         assertEquals(0, link.previewRecord("g").repositories(), "the diagnostic is not a repository");
-        // A filter the provider does not support is reported, not shown as a selection
+        // A filter the provider does not support is refused when saved, as every scan would refuse the source
         DiscoverySource g = new DiscoverySource("gitpv", "git");
         g.setRemotes(List.of(new io.jenkins.plugins.rjd.config.GitRemote("app", "https://git.example.com/app")));
         RepositorySelection sel = new RepositorySelection(SelectionMode.ALL, List.of(), List.of());
         sel.setIncludeForks(false);
         g.setRepositories(sel);
-        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s, g));
-        link.doPreview("gitpv");
-        List<String> invalid = link.previewRecord("gitpv").lines();
-        assertTrue(invalid.size() == 1 && invalid.get(0).contains("includeForks"), invalid.toString());
-        assertEquals(0, link.previewRecord("gitpv").repositories());
+        IllegalArgumentException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s, g)));
+        assertTrue(refused.getMessage().contains("includeForks"), refused.getMessage());
         link.doPreview("g");
         // A large selection keeps its full count but only so many names for the page
         DiscoverySource big = new DiscoverySource("big", "git");
@@ -260,7 +268,7 @@ class ConfigurationValidationTest extends LocalSourceTestBase {
             remotes.add(new io.jenkins.plugins.rjd.config.GitRemote("r" + i, "https://git.example.com/r" + i));
         }
         big.setRemotes(remotes);
-        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s, g, big));
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s, big));
         link.doPreview("big");
         assertEquals(
                 DiscoveryManagementLink.PREVIEW_NAMES + 1,

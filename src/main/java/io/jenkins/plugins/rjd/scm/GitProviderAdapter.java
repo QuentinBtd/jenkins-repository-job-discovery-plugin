@@ -44,14 +44,20 @@ public class GitProviderAdapter extends ProviderAdapter {
                                 .toList());
                 continue;
             }
+            String remote = entries.get(0).getRemote();
+            // listed even over plain http:// with credentials: its own reads are refused (ScanService), the other
+            // repositories' removals still apply
             if (matcher.matches(id)) {
-                GitSCMSource src = new GitSCMSource(entries.get(0).getRemote());
-                src.setCredentialsId(s.getCredentialsId());
-                src.setId("rjd::" + s.getName() + "::" + id);
-                out.put(id, src);
+                out.put(id, gitSource(s, id, remote));
             }
         }
         return new Enumeration(out, errors.isEmpty(), errors);
+    }
+
+    /** Remotes are checked one by one (a plain-HTTP one fails its own reads only). */
+    @Override
+    public String refusesCredentials(String url) {
+        return null;
     }
 
     /** Declared remotes grouped by normalized repository identifier. */
