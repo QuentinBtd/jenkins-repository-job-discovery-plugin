@@ -14,6 +14,7 @@ public record DesiredJob(
         String branch,
         String configBranch,
         boolean lightweight,
+        boolean yaml,
         String displayName,
         String description,
         boolean disabled,
@@ -25,7 +26,9 @@ public record DesiredJob(
         List<String> settingsBranches) {
 
     /**
-     * {@code settingsBranches}: every branch whose content shaped this job's settings (the manifest branch and,
+     * {@code yaml}: "Pipeline as YAML from SCM" (manifest {@code definition: yaml}) instead of a Groovy Jenkinsfile.
+     *
+     * <p>{@code settingsBranches}: every branch whose content shaped this job's settings (the manifest branch and,
      * for discovered jobs, the discovery branch holding the adjacent config). Automatic builds require all of
      * them, and the execution branch, to be trusted.
      */

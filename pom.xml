@@ -39,6 +39,7 @@
     <jenkins.baseline>2.555</jenkins.baseline>
     <jenkins.version>${jenkins.baseline}.3</jenkins.version>
     <gerrit-code-review.version>0.7.0</gerrit-code-review.version>
+    <pipeline-as-yaml.version>319.v1feb_fc679410</pipeline-as-yaml.version>
     <spotless.check.skip>false</spotless.check.skip>
   </properties>
 
@@ -55,6 +56,13 @@
   </dependencyManagement>
 
   <dependencies>
+    <!-- Optional "definition: yaml" support (Pipeline as YAML from SCM) -->
+    <dependency>
+      <groupId>io.jenkins.plugins</groupId>
+      <artifactId>pipeline-as-yaml</artifactId>
+      <version>${pipeline-as-yaml.version}</version>
+      <optional>true</optional>
+    </dependency>
     <dependency>
       <groupId>io.jenkins.plugins</groupId>
       <artifactId>snakeyaml-api</artifactId>

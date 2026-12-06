@@ -350,6 +350,7 @@ public final class Schema {
         JOB_PROPS.put("description", text(4096, false));
         JOB_PROPS.put("branch", Schema::branch);
         JOB_PROPS.put("lightweight", BOOL);
+        JOB_PROPS.put("definition", oneOf("groovy", "yaml"));
         JOB_PROPS.put("disabled", BOOL);
         JOB_PROPS.put("watchPaths", list(Schema::glob));
         JOB_PROPS.put("postSync", object(POST_SYNC));

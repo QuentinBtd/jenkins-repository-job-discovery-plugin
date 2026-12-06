@@ -40,6 +40,9 @@ public class ManagedJobProperty extends JobProperty<WorkflowJob> {
     public String configBranch;
     public String scriptPath;
     public boolean lightweight;
+    /** "Pipeline as YAML from SCM" instead of a Groovy Jenkinsfile; false for jobs saved before YAML support. */
+    public boolean yaml;
+
     public String displayName;
     public String description;
     public boolean managedDisabled;

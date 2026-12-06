@@ -523,11 +523,11 @@ public final class Applier {
      * (not a plain Git checkout, or with extra checkout options) is only replaced when the declared checkout changed.
      */
     static ScmFields checkoutAfter(DesiredJob d, ManagedJobProperty p, ScmFields live, boolean keepEdits) {
-        ScmFields want = new ScmFields(d.remote(), d.credentialsId(), d.branch(), d.scriptPath(), d.lightweight());
+        ScmFields want = desired(d);
         if (!keepEdits || p == null) {
             return want;
         }
-        if (want.equals(new ScmFields(p.remote, p.credentialsId, p.branch, p.scriptPath, p.lightweight))) {
+        if (want.equals(new ScmFields(p.remote, p.credentialsId, p.branch, p.scriptPath, p.lightweight, p.yaml))) {
             return null;
         }
         if (live == null || live.checkoutOptions() != null) {
@@ -535,12 +535,19 @@ public final class Applier {
         }
         // remote and credential go together: a mixed pair could send a credential to a server it was never for
         boolean keepPair = Objects.equals(d.remote(), p.remote) && Objects.equals(d.credentialsId(), p.credentialsId);
+        // format and script path go together too: a file of one format is never handed to the other's parser
+        boolean keepScript = Objects.equals(d.scriptPath(), p.scriptPath) && d.yaml() == p.yaml;
         return new ScmFields(
                 keepPair ? live.remote() : d.remote(),
                 keepPair ? live.credentialsId() : d.credentialsId(),
                 Objects.equals(d.branch(), p.branch) ? live.branch() : d.branch(),
-                Objects.equals(d.scriptPath(), p.scriptPath) ? live.scriptPath() : d.scriptPath(),
-                d.lightweight() == p.lightweight ? live.lightweight() : d.lightweight());
+                keepScript ? live.scriptPath() : d.scriptPath(),
+                d.lightweight() == p.lightweight ? live.lightweight() : d.lightweight(),
+                keepScript ? live.yaml() : d.yaml());
+    }
+
+    static ScmFields desired(DesiredJob d) {
+        return new ScmFields(d.remote(), d.credentialsId(), d.branch(), d.scriptPath(), d.lightweight(), d.yaml());
     }
 
     /**
@@ -603,6 +610,7 @@ public final class Applier {
         p.configBranch = d.configBranch();
         p.scriptPath = d.scriptPath();
         p.lightweight = d.lightweight();
+        p.yaml = d.yaml();
         p.displayName = d.displayName();
         p.description = d.description();
         p.managedDisabled = d.disabled();
@@ -717,14 +725,28 @@ public final class Applier {
         return f == null || f.checkoutOptions() != null ? null : f.toString();
     }
 
+    /** @return whether the job's supported definition checks out lightweight, or null for any other definition */
+    public static Boolean lightweight(WorkflowJob job) {
+        return ScmFields.lightweight(job.getDefinition());
+    }
+
     static PostSyncService.Approved approved(DesiredJob d) {
         return new PostSyncService.Approved(
                 d.remote(),
                 d.credentialsId(),
                 d.branch(),
                 d.scriptPath(),
+                d.yaml(),
                 List.copyOf(d.settingsBranches()),
                 d.fullName());
+    }
+
+    /** Whether the live checkout is still the one discovery last applied (operator-requested builds). */
+    public static String liveMismatch(WorkflowJob job, ManagedJobProperty p) {
+        return liveMismatch(
+                job,
+                new PostSyncService.Approved(
+                        p.remote, p.credentialsId, p.branch, p.scriptPath, p.yaml, List.of(), job.getFullName()));
     }
 
     /** Also checked when an automatic build is dispatched, since Jenkins reads the definition only then. */
@@ -747,6 +769,9 @@ public final class Applier {
         }
         if (!Objects.equals(live.scriptPath(), d.scriptPath())) {
             return "script path";
+        }
+        if (live.yaml() != d.yaml()) {
+            return "definition type";
         }
         if (live.checkoutOptions() != null) {
             return "checkout options: " + live.checkoutOptions();

@@ -170,7 +170,7 @@
                 <tr>
                   <td><a href="${rootURL}/${j.url}">${j.fullDisplayName}</a><div class="rjd-muted">${j.fullName}</div></td>
                   <td>${p.source}<div class="rjd-muted">${p.repository}</div></td>
-                  <td>${p.branch}<div class="rjd-muted">${p.scriptPath}</div></td>
+                  <td>${p.branch}<div class="rjd-muted">${p.scriptPath}<j:if test="${p.yaml}"> (YAML)</j:if></div></td>
                   <td><code>${it.shortRev(p.executionRevision)}</code></td>
                   <td><j:choose>
                     <j:when test="${p.orphaned}"><span class="rjd-badge rjd-badge--warning">Orphan</span></j:when>
