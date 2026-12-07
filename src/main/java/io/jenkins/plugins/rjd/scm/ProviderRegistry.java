@@ -54,7 +54,8 @@ public final class ProviderRegistry {
         if (j != null && j.getPlugin(plugin) == null) {
             return displayName(type) + " requires the '" + plugin + "' plugin, which is not installed";
         }
-        return displayName(type) + " is not supported in this release (adapter planned; see docs/providers.md)";
+        return displayName(type) + " adapter did not load although the '" + plugin
+                + "' plugin is installed: check that plugin's version and the Jenkins log";
     }
 
     /** Stable case semantics of repository identifiers per provider. */

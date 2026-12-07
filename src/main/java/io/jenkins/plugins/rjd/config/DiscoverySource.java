@@ -502,7 +502,7 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
                 String problem = ProviderRegistry.availability(type);
                 String suffix = problem == null
                         ? ""
-                        : problem.contains("requires") ? " (plugin not installed)" : " (not supported yet)";
+                        : problem.contains("requires") ? " (plugin not installed)" : " (adapter not loaded)";
                 m.add(ProviderRegistry.displayName(type) + suffix, type);
             }
             return m;

@@ -148,12 +148,15 @@ class OperationsTest {
     void absentOptionalProviderIsReported() throws Exception {
         assertNull(ProviderRegistry.availability("gerrit"));
         assertNull(ProviderRegistry.availability("bitbucket"));
-        assertTrue(ProviderRegistry.availability("gitea").contains("requires the 'gitea' plugin"));
         assertTrue(ProviderRegistry.availability("svn").contains("unknown provider type"));
+        // every optional provider plugin is a test dependency: simulate one whose adapter did not load
+        hudson.ExtensionList.lookup(io.jenkins.plugins.rjd.scm.ProviderAdapter.class)
+                .remove(io.jenkins.plugins.rjd.scm.ProviderAdapter.forType("gitea"));
         RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("gt", "gitea")));
         ScanRecord r = ScanService.scan("gt", null, false, "test");
         assertEquals("FAILURE", r.outcome);
-        assertTrue(r.errors.get(0).contains("'gitea' plugin"));
+        // installed but not loaded: the log has the cause, the plugin installer does not
+        assertTrue(r.errors.get(0).contains("adapter did not load"), r.errors.toString());
     }
 
     @Test
