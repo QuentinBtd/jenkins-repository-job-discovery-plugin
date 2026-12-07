@@ -98,7 +98,17 @@ public class ApprovedDefinitionDispatcher extends QueueTaskDispatcher {
 
     /** Why an automatic request or a retry among these causes must not run now, or null. */
     static Refusal refusal(WorkflowJob job, Queue.Item item) {
+        ManagedJobProperty p = job.getProperty(ManagedJobProperty.class);
+        PostSyncState current = p == null ? null : p.postSync;
         for (Cause c : item.getCauses()) {
+            // an attempt a scan retired (post-sync off, orphan) that Jenkins merged with another request: that request
+            // decides; alone, the item is superseded
+            if (current != null
+                    && current.status == PostSyncState.Status.CANCELLED
+                    && item.getCauses().size() > 1
+                    && PostSyncService.matches(List.of(c), current)) {
+                continue;
+            }
             if (c instanceof RepositorySyncCause r && (r.getApproved() != null || r.isRetry())) {
                 // an automatic retry passes both: the source's live approval, then its own inputs
                 String denied = r.getApproved() == null ? null : rejection(job, r);

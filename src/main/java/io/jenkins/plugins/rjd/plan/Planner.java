@@ -1045,9 +1045,17 @@ public final class Planner {
         }
     }
 
-    /** Kept, but marked orphaned once, so that a pending automatic build is refused at dispatch. */
+    /** Kept, but marked orphaned, so that its pending automatic build is withdrawn. */
     private void keepOrphan(WorkflowJob job, ManagedJobProperty p, String why) {
         plan.actions.add(PlanAction.of(
-                p.orphaned ? Type.RETAIN_ORPHAN : Type.MARK_ORPHAN, job.getFullName(), p.repository, why));
+                markedOrphan(p) ? Type.RETAIN_ORPHAN : Type.MARK_ORPHAN, job.getFullName(), p.repository, why));
+    }
+
+    /**
+     * Marked, with nothing left to withdraw: the mark is not sealed, so a restored config.xml can carry it next to
+     * a queued automatic attempt.
+     */
+    static boolean markedOrphan(ManagedJobProperty p) {
+        return p.orphaned && (p.postSync == null || !p.postSync.pendingAutomatic());
     }
 }

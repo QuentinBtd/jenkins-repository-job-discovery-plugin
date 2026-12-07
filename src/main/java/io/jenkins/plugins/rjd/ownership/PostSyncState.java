@@ -59,6 +59,12 @@ public class PostSyncState implements Cloneable {
                         .toList();
     }
 
+    /** An automatic attempt that has not started; an operator's build is never one. */
+    public boolean pendingAutomatic() {
+        return (status == Status.SCHEDULING || status == Status.QUEUED)
+                && (reasons == null || !reasons.contains(io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL.id()));
+    }
+
     public boolean inFlight() {
         return status == Status.SCHEDULING || status == Status.QUEUED || status == Status.RUNNING;
     }

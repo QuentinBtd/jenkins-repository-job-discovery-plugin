@@ -620,11 +620,7 @@ public final class Applier {
 
     /** Retires the automatic attempt that has not started; an operator's build is kept. */
     private static void retirePending(ManagedJobProperty p, PostSyncState.Status status, String message) {
-        if (p.postSync != null
-                && (p.postSync.status == PostSyncState.Status.SCHEDULING
-                        || p.postSync.status == PostSyncState.Status.QUEUED)
-                && (p.postSync.reasons == null
-                        || !p.postSync.reasons.contains(io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL.id()))) {
+        if (p.postSync != null && p.postSync.pendingAutomatic()) {
             PostSyncState st = p.postSync.copy();
             st.status = status;
             st.message = message;
@@ -715,7 +711,7 @@ public final class Applier {
             }
         } finally {
             DELETING.remove(job);
-            if (owned[0] && !idle[0] && !p.orphaned) {
+            if (owned[0] && !idle[0] && !Planner.markedOrphan(p)) {
                 // became busy since the plan: kept, marked as the planner marks a busy orphan
                 markOrphan(a, false);
             }
