@@ -28,6 +28,8 @@ public record PlanAction(
         DISABLE_ORPHAN,
         DELETE_ORPHAN,
         RETAIN_ORPHAN,
+        /** An orphan kept by policy (KEEP, or DELETE while busy) is marked: its pending automatic build is refused. */
+        MARK_ORPHAN,
         CONFLICT,
         ERROR,
         POST_SYNC,

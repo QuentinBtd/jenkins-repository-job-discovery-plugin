@@ -462,6 +462,58 @@ class PostSyncQueueTest extends LocalSourceTestBase {
                 "the replaced build no longer waits");
     }
 
+    /** A kept orphan (KEEP) withdraws its approved build; once declared again, a new change dispatches. */
+    @Test
+    void keptOrphanRefusesItsQueuedBuild() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setQuietPeriod(3600); // stays queued
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(trusted());
+            s.setReconciliation(rs);
+        });
+        ScanService.scan("local", null, false, "test");
+        WorkflowJob p = job("f/p");
+        ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
+        Queue.Item item = j.jenkins.getQueue().getItem(prop.postSync.queueId);
+        assertNotNull(item);
+        var dispatcher = hudson.ExtensionList.lookupSingleton(
+                io.jenkins.plugins.rjd.postsync.ApprovedDefinitionDispatcher.class);
+        assertNull(dispatcher.canRun(item), "dispatchable while declared");
+
+        // still selected, same remote: only the scan's orphan decision tells the dispatcher
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("MARK_ORPHAN f/p")), r.actions.toString());
+        assertTrue(prop.orphaned);
+        assertFalse(p.isDisabled(), "KEEP leaves the job enabled");
+        // withdrawn by the scan itself: clearing the unsealed mark (a config.xml post) has nothing left to revive
+        assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "cancelled when marked");
+        assertEquals(PostSyncState.Status.CANCELLED, prop.postSync.status);
+        assertTrue(prop.postSync.message.contains("orphan"), prop.postSync.message);
+        var blocked = dispatcher.canRun(item);
+        assertNotNull(blocked, "refused, should a stop have left it queued");
+        assertTrue(
+                ScanService.scan("local", null, false, "test").actions.stream()
+                        .anyMatch(a -> a.startsWith("RETAIN_ORPHAN f/p")),
+                "marked once");
+
+        commit(Map.of(".jenkins/config.yaml", job("f", "p")));
+        r = ScanService.scan("local", null, false, "test");
+        assertFalse(prop.orphaned, r.actions.toString());
+        assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "the withdrawn build is not replayed");
+        commit(Map.of("Jenkinsfile", "echo 'y'"));
+        r = ScanService.scan("local", null, false, "test");
+        List<Queue.Item> queued = j.jenkins.getQueue().getItems(p);
+        assertEquals(1, queued.size(), r.actions.toString());
+        assertNull(dispatcher.canRun(queued.get(0)), "dispatchable again");
+        j.jenkins.getQueue().cancel(queued.get(0)); // not left waiting out its quiet period at teardown
+    }
+
     /** After a restart, a queued build whose request was replaced (cancel never ran) is refused at dispatch. */
     @Test
     void supersededQueuedBuildIsRejectedAtDispatch() throws Exception {
@@ -628,6 +680,105 @@ class PostSyncQueueTest extends LocalSourceTestBase {
         ScanService.scan("local", null, false, "test");
         assertFalse(j.jenkins.getQueue().getItem(first) instanceof hudson.model.Queue.LeftItem, "still waiting");
         j.jenkins.getQueue().clear();
+    }
+
+    /** An orphan (KEEP) keeps a queued item Jenkins merged with an operator's request, and it still dispatches. */
+    @Test
+    void orphanKeepsMergedOperatorRequest() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", withEnv("staging"), "Jenkinsfile", "echo 'x'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setQuietPeriod(3600); // stays queued
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(trusted());
+            s.setReconciliation(rs);
+        });
+        ScanService.scan("local", null, false, "test");
+        WorkflowJob p = job("f/p");
+        long id = p.getProperty(ManagedJobProperty.class).postSync.queueId;
+        new CauseAction(new hudson.model.Cause.UserIdCause())
+                .foldIntoExisting(j.jenkins.getQueue().getItem(id), p, List.of());
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        assertTrue(p.getProperty(ManagedJobProperty.class).orphaned, r.actions.toString());
+        Queue.Item item = j.jenkins.getQueue().getItem(id);
+        assertFalse(item instanceof Queue.LeftItem, "still waiting");
+        var dispatcher = hudson.ExtensionList.lookupSingleton(
+                io.jenkins.plugins.rjd.postsync.ApprovedDefinitionDispatcher.class);
+        assertNull(dispatcher.canRun(item), "the operator's request still runs");
+        j.jenkins.getQueue().clear();
+    }
+
+    /** A job already marked orphaned next to a queued automatic attempt (a restored config.xml) still withdraws it. */
+    @Test
+    void premarkedOrphanStillWithdrawsItsQueuedBuild() throws Exception {
+        premarkedOrphanWithdraws(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP, "MARK_ORPHAN f/p");
+    }
+
+    /** The same under DISABLE, with the restored configuration also disabled. */
+    @Test
+    void premarkedDisabledOrphanStillWithdrawsItsQueuedBuild() throws Exception {
+        premarkedOrphanWithdraws(io.jenkins.plugins.rjd.config.OrphanedJobAction.DISABLE, "DISABLE_ORPHAN f/p");
+    }
+
+    private void premarkedOrphanWithdraws(io.jenkins.plugins.rjd.config.OrphanedJobAction policy, String action)
+            throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setQuietPeriod(3600); // stays queued
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(policy);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(trusted());
+            s.setReconciliation(rs);
+        });
+        ScanService.scan("local", null, false, "test");
+        WorkflowJob p = job("f/p");
+        ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
+        assertEquals(1, j.jenkins.getQueue().getItems(p).size());
+        prop.orphaned = true; // not sealed: carried by a restored configuration
+        if (policy == io.jenkins.plugins.rjd.config.OrphanedJobAction.DISABLE) {
+            p.setDisabled(true); // as restored: makeDisabled would also cancel the queued build
+        }
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        assertTrue(r.actions.stream().anyMatch(a -> a.startsWith(action)), r.actions.toString());
+        assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "withdrawn");
+        assertEquals(PostSyncState.Status.CANCELLED, prop.postSync.status);
+    }
+
+    /** A job disabled as an orphan whose parameters were fixed meanwhile builds in the scan declaring it again. */
+    @Test
+    void returningOrphanRunsTheRequestItsFixedParametersNowBind() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        source(s -> s.setTrust(trusted()));
+        scan();
+        WorkflowJob p = job("f/p");
+        p.addProperty(new ParametersDefinitionProperty(new ChoiceParameterDefinition("p", new String[] {"a"}, null)));
+        java.util.function.Consumer<DiscoverySource> base = s -> {
+            s.setPostSync(postSync(0, null, "z"));
+            s.setTrust(trusted());
+        };
+        source(base);
+        scan();
+        assertEquals(PostSyncState.Status.BIND_ERROR, p.getProperty(ManagedJobProperty.class).postSync.status);
+        source(base.andThen(
+                s -> s.setRepositories(new RepositorySelection(SelectionMode.ALL, List.of(), List.of("app")))));
+        ScanRecord r = scan();
+        assertTrue(p.isDisabled(), "disabled as an orphan: " + r.actions);
+        p.removeProperty(ParametersDefinitionProperty.class);
+        p.addProperty(
+                new ParametersDefinitionProperty(new ChoiceParameterDefinition("p", new String[] {"a", "z"}, null)));
+        source(base);
+        r = scan();
+        assertEquals("SUCCESS", r.outcome, r.errors + " " + r.actions);
+        assertFalse(p.isDisabled());
+        assertNotNull(p.getLastBuild(), r.actions.toString());
     }
 
     /** A failed save rolls the fingerprints back and does not trigger the planned build. */

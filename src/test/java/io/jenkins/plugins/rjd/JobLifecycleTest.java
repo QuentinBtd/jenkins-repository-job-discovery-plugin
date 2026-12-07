@@ -712,10 +712,72 @@ class JobLifecycleTest extends LocalSourceTestBase {
         ScanRecord r = ScanService.scan("local", null, false, "test");
         try {
             assertNotNull(job("f/p"), r.actions.toString());
-            assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("RETAIN_ORPHAN f/p")), r.actions.toString());
+            assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("MARK_ORPHAN f/p")), r.actions.toString());
+            assertTrue(job("f/p").getProperty(ManagedJobProperty.class).orphaned, "kept, but marked");
         } finally {
             b1.doStop();
             j.waitForCompletion(b1);
+        }
+    }
+
+    /** A kept orphan (KEEP) declared again unchanged keeps an operator's enable under REPORT. */
+    @Test
+    void returningKeptOrphanKeepsManualEnable() throws Exception {
+        String declared = job("f", "p", "        disabled: true\n");
+        commit(Map.of(".jenkins/config.yaml", declared, "Jenkinsfile", "echo 'x'"));
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(OrphanedJobAction.KEEP);
+        rs.setDriftPolicy(io.jenkins.plugins.rjd.config.DriftPolicy.REPORT);
+        source(s -> s.setReconciliation(rs));
+        scan();
+        WorkflowJob p = job("f/p");
+        assertTrue(p.isDisabled());
+        p.makeDisabled(false); // the operator's choice
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        scan();
+        assertTrue(p.getProperty(ManagedJobProperty.class).orphaned);
+        commit(Map.of(".jenkins/config.yaml", declared));
+        ScanRecord r = scan();
+        assertFalse(p.getProperty(ManagedJobProperty.class).orphaned, r.actions.toString());
+        assertFalse(p.isDisabled(), "manual enable kept: " + r.actions);
+    }
+
+    /** An orphan that became busy between planning and deleting is kept and marked, as a busy one at planning. */
+    @Test
+    void orphanBusyAtApplyIsMarked() throws Exception {
+        String both = "version: 1\nfolders:\n  - path: f\n    pipelines:\n      - {name: p, scriptPath: Jenkinsfile}\n"
+                + "      - {name: a, scriptPath: Jenkinsfile";
+        commit(Map.of(".jenkins/config.yaml", both + "}\n", "Jenkinsfile", "echo 'x'"));
+        source(s -> s.setReconciliation(deleteOrphans()));
+        scan();
+        WorkflowJob p = job("f/p");
+        // f/a's update is applied before f/p's deletion (item order): a build of f/p is queued in between
+        QueueOnSave.armed = true;
+        commit(Map.of(
+                ".jenkins/config.yaml",
+                "version: 1\nfolders:\n  - path: f\n    pipelines:\n"
+                        + "      - {name: a, scriptPath: Jenkinsfile, description: changed}\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        try {
+            assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("DELETE_ORPHAN f/p")), r.actions.toString());
+            assertNotNull(job("f/p"), "kept: " + r.errors);
+            assertTrue(p.getProperty(ManagedJobProperty.class).orphaned, r.errors.toString());
+        } finally {
+            j.jenkins.getQueue().clear();
+        }
+    }
+
+    @org.jvnet.hudson.test.TestExtension("orphanBusyAtApplyIsMarked")
+    public static class QueueOnSave extends hudson.model.listeners.SaveableListener {
+        static volatile boolean armed;
+
+        @Override
+        public void onChange(hudson.model.Saveable o, hudson.XmlFile file) {
+            if (o instanceof WorkflowJob w && w.getFullName().equals("f/a") && armed) {
+                armed = false;
+                WorkflowJob p = (WorkflowJob) jenkins.model.Jenkins.get().getItemByFullName("f/p");
+                p.scheduleBuild2(3600);
+            }
         }
     }
 

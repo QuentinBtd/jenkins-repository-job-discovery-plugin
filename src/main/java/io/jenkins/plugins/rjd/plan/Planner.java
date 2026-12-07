@@ -733,17 +733,19 @@ public final class Planner {
             return;
         }
         PostSyncState st = prop == null ? null : prop.postSync;
+        // this update re-enables a job the plugin disabled (e.g. a returning orphan) before the build is scheduled
+        boolean reenabling = t == Type.UPDATE_JOB && prop != null && prop.disabledByPlugin;
         if (reasons.isEmpty()) {
             // a retry replays the failed request; once the parameters changed it would be a different build
             if (st != null && st.retryable() && intent(j).equals(st.intentId)) {
                 retry(t, j, repo, prop, st);
             } else if (st != null
                     && st.status == PostSyncState.Status.SUPPRESSED
-                    && suppression(j) == null
+                    && suppression(j, reenabling) == null
                     && intent(j).equals(st.intentId)
                     && liveApproved(j)) {
                 // policy now allows a change that was held back earlier, and nothing changed since
-                List<String> held = st.reasons == null ? List.of() : st.reasons;
+                List<String> held = st.automaticReasons();
                 plan.actions.add(new PlanAction(
                         Type.POST_SYNC, j.fullName(), repo, "previously suppressed", j, null, held, st.intentId));
             } else if (st != null
@@ -751,8 +753,8 @@ public final class Planner {
                     && intent(j).equals(st.intentId)) {
                 // the job's parameters may have been fixed in Jenkins since: checked again against them now
                 String bindError = bindError(j);
-                if (bindError == null && suppression(j) == null && liveApproved(j)) {
-                    List<String> held = st.reasons == null ? List.of() : st.reasons;
+                if (bindError == null && suppression(j, reenabling) == null && liveApproved(j)) {
+                    List<String> held = st.automaticReasons();
                     plan.actions.add(new PlanAction(
                             Type.POST_SYNC, j.fullName(), repo, "parameters now bind", j, null, held, st.intentId));
                 } else {
@@ -766,8 +768,6 @@ public final class Planner {
             }
             return;
         }
-        // this update re-enables a job the plugin disabled before the build is scheduled
-        boolean reenabling = t == Type.UPDATE_JOB && prop != null && prop.disabledByPlugin;
         String suppressed = suppression(j, reenabling);
         String intent = intent(j);
         // a plan that leaves the live definition in place (drift reported or ignored) would build that definition:
@@ -810,7 +810,9 @@ public final class Planner {
         Map<String, Object> retry = (Map<String, Object>) j.postSync().getOrDefault("retry", Map.of());
         int max = ((Number) retry.getOrDefault("maxAttempts", 1)).intValue();
         int delay = ((Number) retry.getOrDefault("delay", 60)).intValue();
-        if (st.attempts >= max || suppression(j) != null) {
+        // as for a new request: this update undoing the plugin's own disable (a returning orphan) does not hold it back
+        boolean reenabling = t == Type.UPDATE_JOB && prop != null && prop.disabledByPlugin;
+        if (st.attempts >= max || suppression(j, reenabling) != null) {
             return;
         }
         if (now - st.lastAttemptMillis < delay * 1000L) {
@@ -853,7 +855,7 @@ public final class Planner {
                 "attempt " + (st.attempts + 1) + "/" + max + note,
                 j,
                 null,
-                st.reasons == null ? List.of() : st.reasons,
+                st.automaticReasons(),
                 st.intentId));
     }
 
@@ -886,10 +888,6 @@ public final class Planner {
     }
 
     /** Administrator trust is enforced after all layers merged; repository content cannot override it. */
-    private String suppression(DesiredJob j) {
-        return suppression(j, false);
-    }
-
     /** @param reenabling the plan's update undoes the plugin's own disable before the build is scheduled */
     private String suppression(DesiredJob j, boolean reenabling) {
         if (!j.postSyncEnabled()) {
@@ -1045,9 +1043,9 @@ public final class Planner {
 
     private void orphan(WorkflowJob job, ManagedJobProperty p, String why) {
         switch (source.reconciliation().getOrphanedJobAction()) {
-            case KEEP -> plan.actions.add(PlanAction.of(Type.RETAIN_ORPHAN, job.getFullName(), p.repository, why));
+            case KEEP -> keepOrphan(job, p, why);
             case DISABLE -> {
-                if (p.orphaned && job.isDisabled()) {
+                if (markedOrphan(p) && job.isDisabled()) {
                     plan.actions.add(
                             PlanAction.of(Type.NOOP, job.getFullName(), p.repository, "orphan already disabled"));
                 } else {
@@ -1059,13 +1057,26 @@ public final class Planner {
                     orphanQueue = io.jenkins.plugins.rjd.postsync.PostSyncService.queueByTask();
                 }
                 if (busy(job, orphanQueue)) {
-                    plan.actions.add(PlanAction.of(
-                            Type.RETAIN_ORPHAN, job.getFullName(), p.repository, why + "; running or queued"));
+                    keepOrphan(job, p, why + "; running or queued");
                 } else {
                     plan.actions.add(PlanAction.of(Type.DELETE_ORPHAN, job.getFullName(), p.repository, why));
                 }
             }
             default -> throw new IllegalStateException();
         }
+    }
+
+    /** Kept, but marked orphaned, so that its pending automatic build is withdrawn. */
+    private void keepOrphan(WorkflowJob job, ManagedJobProperty p, String why) {
+        plan.actions.add(PlanAction.of(
+                markedOrphan(p) ? Type.RETAIN_ORPHAN : Type.MARK_ORPHAN, job.getFullName(), p.repository, why));
+    }
+
+    /**
+     * Marked, with nothing left to withdraw: the mark is not sealed, so a restored config.xml can carry it next to
+     * a queued automatic attempt.
+     */
+    static boolean markedOrphan(ManagedJobProperty p) {
+        return p.orphaned && (p.postSync == null || !p.postSync.pendingAutomatic());
     }
 }
