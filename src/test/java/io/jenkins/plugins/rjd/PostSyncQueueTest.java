@@ -511,6 +511,7 @@ class PostSyncQueueTest extends LocalSourceTestBase {
         List<Queue.Item> queued = j.jenkins.getQueue().getItems(p);
         assertEquals(1, queued.size(), r.actions.toString());
         assertNull(dispatcher.canRun(queued.get(0)), "dispatchable again");
+        j.jenkins.getQueue().cancel(queued.get(0)); // not left waiting out its quiet period at teardown
     }
 
     /** After a restart, a queued build whose request was replaced (cancel never ran) is refused at dispatch. */

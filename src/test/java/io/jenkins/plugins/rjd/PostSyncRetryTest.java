@@ -222,6 +222,8 @@ class PostSyncRetryTest extends LocalSourceTestBase {
         } finally {
             j.jenkins.doCancelQuietDown();
         }
+        j.waitUntilNoActivity();
+        assertEquals(2, p.getLastBuild().getNumber(), "the kept retry ran");
     }
 
     /** A job disabled as an orphan (DISABLE) gets its eligible retry in the scan that declares it again. */

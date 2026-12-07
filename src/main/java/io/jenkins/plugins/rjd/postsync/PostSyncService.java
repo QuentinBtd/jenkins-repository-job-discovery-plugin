@@ -394,11 +394,7 @@ public final class PostSyncService {
                                         && r.getApproved() != null
                                         && matches(List.of(c), st));
                 if (inheritedManual) {
-                    st.reasons = st.reasons.stream()
-                            .filter(r -> !io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL
-                                    .id()
-                                    .equals(r))
-                            .toList();
+                    st.reasons = st.automaticReasons();
                 }
                 if (inheritedManual || st.queueId != item.getId() || st.status != PostSyncState.Status.QUEUED) {
                     st.queueId = item.getId();

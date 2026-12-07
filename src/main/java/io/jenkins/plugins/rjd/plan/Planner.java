@@ -722,7 +722,7 @@ public final class Planner {
                     && intent(j).equals(st.intentId)
                     && liveApproved(j)) {
                 // policy now allows a change that was held back earlier, and nothing changed since
-                List<String> held = automatic(st.reasons);
+                List<String> held = st.automaticReasons();
                 plan.actions.add(new PlanAction(
                         Type.POST_SYNC, j.fullName(), repo, "previously suppressed", j, null, held, st.intentId));
             } else if (st != null
@@ -731,7 +731,7 @@ public final class Planner {
                 // the job's parameters may have been fixed in Jenkins since: checked again against them now
                 String bindError = bindError(j);
                 if (bindError == null && suppression(j) == null && liveApproved(j)) {
-                    List<String> held = automatic(st.reasons);
+                    List<String> held = st.automaticReasons();
                     plan.actions.add(new PlanAction(
                             Type.POST_SYNC, j.fullName(), repo, "parameters now bind", j, null, held, st.intentId));
                 } else {
@@ -834,20 +834,8 @@ public final class Planner {
                 "attempt " + (st.attempts + 1) + "/" + max + note,
                 j,
                 null,
-                automatic(st.reasons),
+                st.automaticReasons(),
                 st.intentId));
-    }
-
-    /**
-     * The reasons of an automatic request replaying an earlier attempt: an operator's earlier attempt does not make
-     * it an operator's build, which post-sync turned off or an orphan would otherwise leave queued.
-     */
-    private static List<String> automatic(List<String> reasons) {
-        return reasons == null
-                ? List.of()
-                : reasons.stream()
-                        .filter(r -> !PostSyncEvent.MANUAL.id().equals(r))
-                        .toList();
     }
 
     /** The update leaves exactly the declared checkout live (as the apply merges it): its build is approved. */

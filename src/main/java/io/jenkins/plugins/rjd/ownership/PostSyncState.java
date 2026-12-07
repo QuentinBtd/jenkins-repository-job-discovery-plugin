@@ -45,6 +45,20 @@ public class PostSyncState implements Cloneable {
         }
     }
 
+    /**
+     * These reasons for an automatic request replaying this attempt: an operator's earlier attempt does not make it
+     * an operator's build, which post-sync turned off or an orphan would otherwise leave queued.
+     */
+    public List<String> automaticReasons() {
+        return reasons == null
+                ? List.of()
+                : reasons.stream()
+                        .filter(r -> !io.jenkins.plugins.rjd.config.PostSyncEvent.MANUAL
+                                .id()
+                                .equals(r))
+                        .toList();
+    }
+
     public boolean inFlight() {
         return status == Status.SCHEDULING || status == Status.QUEUED || status == Status.RUNNING;
     }
