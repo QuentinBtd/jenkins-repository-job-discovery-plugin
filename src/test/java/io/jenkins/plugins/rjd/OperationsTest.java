@@ -147,12 +147,13 @@ class OperationsTest {
     @Test
     void absentOptionalProviderIsReported() throws Exception {
         assertNull(ProviderRegistry.availability("gerrit"));
-        assertTrue(ProviderRegistry.availability("bitbucket").contains("cloudbees-bitbucket-branch-source"));
+        assertNull(ProviderRegistry.availability("bitbucket"));
+        assertTrue(ProviderRegistry.availability("gitea").contains("requires the 'gitea' plugin"));
         assertTrue(ProviderRegistry.availability("svn").contains("unknown provider type"));
-        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("bb", "bitbucket")));
-        ScanRecord r = ScanService.scan("bb", null, false, "test");
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("gt", "gitea")));
+        ScanRecord r = ScanService.scan("gt", null, false, "test");
         assertEquals("FAILURE", r.outcome);
-        assertTrue(r.errors.get(0).contains("cloudbees-bitbucket-branch-source"));
+        assertTrue(r.errors.get(0).contains("'gitea' plugin"));
     }
 
     @Test
