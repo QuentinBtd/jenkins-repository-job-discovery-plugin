@@ -6,7 +6,7 @@
   <f:entry field="type" title="Provider"><f:select clazz="rjd-source-type"/></f:entry>
   <f:entry field="enabled" title="Enabled"><f:checkbox default="true"/></f:entry>
   <div class="rjd-for" data-providers="gerrit,github,gitlab,bitbucket,gitea">
-    <f:entry field="url" title="Server URL" description="Gerrit: web base URL, e.g. https://gerrit.example.com. GitHub: API URL, empty for github.com (Enterprise: https://ghe.example.com/api/v3)."><f:textbox/></f:entry>
+    <f:entry field="url" title="Server URL" description="Gerrit: web base URL, e.g. https://gerrit.example.com. GitHub: API URL, empty for github.com (Enterprise: https://ghe.example.com/api/v3). GitLab: URL of a server configured in the GitLab plugin, empty for gitlab.com."><f:textbox/></f:entry>
   </div>
   <div class="rjd-for" data-providers="github,gitea,bitbucket">
     <f:entry field="organization" title="Organization"><f:textbox/></f:entry>

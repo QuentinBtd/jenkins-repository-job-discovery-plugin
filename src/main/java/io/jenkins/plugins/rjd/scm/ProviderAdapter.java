@@ -114,6 +114,28 @@ public abstract class ProviderAdapter implements ExtensionPoint {
         return src;
     }
 
+    /**
+     * The source's credentials as Jenkins resolves them for {@code url}, path included (a domain may exclude some
+     * paths, or hold another credential of the same ID), or null: the one lookup every request's credentials go
+     * through.
+     */
+    protected com.cloudbees.plugins.credentials.common.StandardCredentials credentialsFor(
+            DiscoverySource s, String url) {
+        // usernames with password in the lookup itself: a lookup keeps one credential per ID, so another kind of the
+        // same ID listed first (e.g. a secret text) must not hide the one every provider sends
+        return com.cloudbees.plugins.credentials.CredentialsMatchers.firstOrNull(
+                com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                        com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials.class,
+                        jenkins.model.Jenkins.get(),
+                        hudson.security.ACL.SYSTEM2,
+                        com.cloudbees.plugins.credentials.domains.URIRequirementBuilder.fromUri(url)
+                                .build()),
+                com.cloudbees.plugins.credentials.CredentialsMatchers.allOf(
+                        // the ID first: no other credential is ever asked anything (e.g. an App for a token)
+                        com.cloudbees.plugins.credentials.CredentialsMatchers.withId(s.getCredentialsId()),
+                        discoveryCredentials()));
+    }
+
     /** The API URL the source's {@code url} stands for, a blank one included (e.g. a public service's), or null. */
     public String apiUrl(String url) {
         return url;

@@ -147,12 +147,12 @@ class OperationsTest {
     @Test
     void absentOptionalProviderIsReported() throws Exception {
         assertNull(ProviderRegistry.availability("gerrit"));
-        assertTrue(ProviderRegistry.availability("gitlab").contains("gitlab-branch-source"));
+        assertTrue(ProviderRegistry.availability("bitbucket").contains("cloudbees-bitbucket-branch-source"));
         assertTrue(ProviderRegistry.availability("svn").contains("unknown provider type"));
-        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("gl", "gitlab")));
-        ScanRecord r = ScanService.scan("gl", null, false, "test");
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("bb", "bitbucket")));
+        ScanRecord r = ScanService.scan("bb", null, false, "test");
         assertEquals("FAILURE", r.outcome);
-        assertTrue(r.errors.get(0).contains("gitlab-branch-source"));
+        assertTrue(r.errors.get(0).contains("cloudbees-bitbucket-branch-source"));
     }
 
     @Test

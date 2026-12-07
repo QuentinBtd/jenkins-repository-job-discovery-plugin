@@ -56,6 +56,11 @@
   </dependencyManagement>
 
   <dependencies>
+    <dependency>
+      <groupId>io.jenkins.plugins</groupId>
+      <artifactId>gitlab-branch-source</artifactId>
+      <optional>true</optional>
+    </dependency>
     <!-- Optional "definition: yaml" support (Pipeline as YAML from SCM) -->
     <dependency>
       <groupId>io.jenkins.plugins</groupId>
