@@ -558,6 +558,45 @@ class JobLifecycleTest extends LocalSourceTestBase {
         assertFalse(p.isDisabled(), "manual enable kept: " + r.actions);
     }
 
+    /** An orphan that became busy between planning and deleting is kept and marked, as a busy one at planning. */
+    @Test
+    void orphanBusyAtApplyIsMarked() throws Exception {
+        String both = "version: 1\nfolders:\n  - path: f\n    pipelines:\n      - {name: p, scriptPath: Jenkinsfile}\n"
+                + "      - {name: a, scriptPath: Jenkinsfile";
+        commit(Map.of(".jenkins/config.yaml", both + "}\n", "Jenkinsfile", "echo 'x'"));
+        source(s -> s.setReconciliation(deleteOrphans()));
+        scan();
+        WorkflowJob p = job("f/p");
+        // f/a's update is applied before f/p's deletion (item order): a build of f/p is queued in between
+        QueueOnSave.armed = true;
+        commit(Map.of(
+                ".jenkins/config.yaml",
+                "version: 1\nfolders:\n  - path: f\n    pipelines:\n"
+                        + "      - {name: a, scriptPath: Jenkinsfile, description: changed}\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        try {
+            assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("DELETE_ORPHAN f/p")), r.actions.toString());
+            assertNotNull(job("f/p"), "kept: " + r.errors);
+            assertTrue(p.getProperty(ManagedJobProperty.class).orphaned, r.errors.toString());
+        } finally {
+            j.jenkins.getQueue().clear();
+        }
+    }
+
+    @org.jvnet.hudson.test.TestExtension("orphanBusyAtApplyIsMarked")
+    public static class QueueOnSave extends hudson.model.listeners.SaveableListener {
+        static volatile boolean armed;
+
+        @Override
+        public void onChange(hudson.model.Saveable o, hudson.XmlFile file) {
+            if (o instanceof WorkflowJob w && w.getFullName().equals("f/a") && armed) {
+                armed = false;
+                WorkflowJob p = (WorkflowJob) jenkins.model.Jenkins.get().getItemByFullName("f/p");
+                p.scheduleBuild2(3600);
+            }
+        }
+    }
+
     /** A copy that still carries ownership (cleanup not saved) is protected from orphan deletion. */
     @Test
     void copyWithLeftoverOwnershipIsProtected() throws Exception {

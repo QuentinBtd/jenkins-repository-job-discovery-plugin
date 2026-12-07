@@ -215,11 +215,6 @@ public class ApprovedDefinitionDispatcher extends QueueTaskDispatcher {
         if (p == null || !p.ownerKey().equals(ManagedJobProperty.key(r.getSource(), r.getRepository()))) {
             return "job ownership changed since the request was approved";
         }
-        if (p.orphaned) {
-            // set by a completed scan (cleared when the repository declares the job again): still selected and
-            // with the same remote, the repository may be archived, an excluded fork, or no longer declare the job
-            return "the last scan marked this job orphaned (see its scan actions for the reason)";
-        }
         if (r.getApproved().path() == null || !r.getApproved().path().equalsIgnoreCase(job.getFullName())) {
             // the same credentials ID can name another credential in the folder it moved to
             return "the job moved since the request was approved";

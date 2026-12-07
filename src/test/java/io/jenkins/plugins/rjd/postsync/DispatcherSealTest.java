@@ -29,11 +29,6 @@ class DispatcherSealTest {
         RepositorySyncCause cause =
                 new RepositorySyncCause("local", "app", "master", "r", List.of("created"), "i", "a", approved, null);
         assertNotEquals(CHANGED, ApprovedDefinitionDispatcher.rejection(job, cause));
-        prop.orphaned = true; // a scan kept the job as an orphan (KEEP, or DELETE while busy)
-        assertEquals(
-                "the last scan marked this job orphaned (see its scan actions for the reason)",
-                ApprovedDefinitionDispatcher.rejection(job, cause));
-        prop.orphaned = false;
         RepositorySyncCause elsewhere = new RepositorySyncCause(
                 "local",
                 "app",

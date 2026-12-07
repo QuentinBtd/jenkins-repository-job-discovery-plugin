@@ -712,13 +712,15 @@ public final class Planner {
             return;
         }
         PostSyncState st = prop == null ? null : prop.postSync;
+        // this update re-enables a job the plugin disabled (e.g. a returning orphan) before the build is scheduled
+        boolean reenabling = t == Type.UPDATE_JOB && prop != null && prop.disabledByPlugin;
         if (reasons.isEmpty()) {
             // a retry replays the failed request; once the parameters changed it would be a different build
             if (st != null && st.retryable() && intent(j).equals(st.intentId)) {
                 retry(t, j, repo, prop, st);
             } else if (st != null
                     && st.status == PostSyncState.Status.SUPPRESSED
-                    && suppression(j) == null
+                    && suppression(j, reenabling) == null
                     && intent(j).equals(st.intentId)
                     && liveApproved(j)) {
                 // policy now allows a change that was held back earlier, and nothing changed since
@@ -730,7 +732,7 @@ public final class Planner {
                     && intent(j).equals(st.intentId)) {
                 // the job's parameters may have been fixed in Jenkins since: checked again against them now
                 String bindError = bindError(j);
-                if (bindError == null && suppression(j) == null && liveApproved(j)) {
+                if (bindError == null && suppression(j, reenabling) == null && liveApproved(j)) {
                     List<String> held = st.automaticReasons();
                     plan.actions.add(new PlanAction(
                             Type.POST_SYNC, j.fullName(), repo, "parameters now bind", j, null, held, st.intentId));
@@ -745,8 +747,6 @@ public final class Planner {
             }
             return;
         }
-        // this update re-enables a job the plugin disabled before the build is scheduled
-        boolean reenabling = t == Type.UPDATE_JOB && prop != null && prop.disabledByPlugin;
         String suppressed = suppression(j, reenabling);
         String intent = intent(j);
         // a plan that leaves the live definition in place (drift reported or ignored) would build that definition:
@@ -867,10 +867,6 @@ public final class Planner {
     }
 
     /** Administrator trust is enforced after all layers merged; repository content cannot override it. */
-    private String suppression(DesiredJob j) {
-        return suppression(j, false);
-    }
-
     /** @param reenabling the plan's update undoes the plugin's own disable before the build is scheduled */
     private String suppression(DesiredJob j, boolean reenabling) {
         if (!j.postSyncEnabled()) {

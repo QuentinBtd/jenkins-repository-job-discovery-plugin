@@ -679,17 +679,23 @@ public final class Applier {
         }
         ManagedJobProperty p = job.getProperty(ManagedJobProperty.class);
         // no new build is admitted from the last idle check until the job is gone: deletion would cancel it
+        boolean[] owned = {false};
         boolean[] idle = {false};
         try {
             // guard and idle check under the queue lock, which admission also holds: a submission is either
             // already visible here, or is refused by the guard
             hudson.model.Queue.withLock(() -> {
                 DELETING.add(job);
-                idle[0] = stillOwnedOrphan(job, p, a) && !Planner.busy(job);
+                owned[0] = stillOwnedOrphan(job, p, a);
+                idle[0] = owned[0] && !Planner.busy(job);
             });
-            if (!idle[0]) {
-                skip(a, "ownership changed, running or queued");
+            if (!owned[0]) {
+                skip(a, "ownership changed");
                 return;
+            }
+            if (!idle[0]) {
+                skip(a, "running or queued: kept, marked orphan");
+                return; // marked below, outside the queue lock and the deletion guard
             }
             // the locks a rename holds (parent, then the item): the job deleted is the one at the planned name
             synchronized (job.getParent()) {
@@ -709,6 +715,10 @@ public final class Applier {
             }
         } finally {
             DELETING.remove(job);
+            if (owned[0] && !idle[0] && !p.orphaned) {
+                // became busy since the plan: kept, marked as the planner marks a busy orphan
+                markOrphan(a, false);
+            }
         }
         AUDIT.info(() -> "deleted orphan " + a.item() + ": " + a.detail());
     }

@@ -682,6 +682,65 @@ class PostSyncQueueTest extends LocalSourceTestBase {
         j.jenkins.getQueue().clear();
     }
 
+    /** An orphan (KEEP) keeps a queued item Jenkins merged with an operator's request, and it still dispatches. */
+    @Test
+    void orphanKeepsMergedOperatorRequest() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", withEnv("staging"), "Jenkinsfile", "echo 'x'"));
+        PostSyncSettings ps = new PostSyncSettings();
+        ps.setEnabled(true);
+        ps.setQuietPeriod(3600); // stays queued
+        ReconciliationSettings rs = new ReconciliationSettings();
+        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        source(s -> {
+            s.setPostSync(ps);
+            s.setTrust(trusted());
+            s.setReconciliation(rs);
+        });
+        ScanService.scan("local", null, false, "test");
+        WorkflowJob p = job("f/p");
+        long id = p.getProperty(ManagedJobProperty.class).postSync.queueId;
+        new CauseAction(new hudson.model.Cause.UserIdCause())
+                .foldIntoExisting(j.jenkins.getQueue().getItem(id), p, List.of());
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
+        ScanRecord r = ScanService.scan("local", null, false, "test");
+        assertTrue(p.getProperty(ManagedJobProperty.class).orphaned, r.actions.toString());
+        Queue.Item item = j.jenkins.getQueue().getItem(id);
+        assertFalse(item instanceof Queue.LeftItem, "still waiting");
+        var dispatcher = hudson.ExtensionList.lookupSingleton(
+                io.jenkins.plugins.rjd.postsync.ApprovedDefinitionDispatcher.class);
+        assertNull(dispatcher.canRun(item), "the operator's request still runs");
+        j.jenkins.getQueue().clear();
+    }
+
+    /** A job disabled as an orphan whose parameters were fixed meanwhile builds in the scan declaring it again. */
+    @Test
+    void returningOrphanRunsTheRequestItsFixedParametersNowBind() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        source(s -> s.setTrust(trusted()));
+        scan();
+        WorkflowJob p = job("f/p");
+        p.addProperty(new ParametersDefinitionProperty(new ChoiceParameterDefinition("p", new String[] {"a"}, null)));
+        java.util.function.Consumer<DiscoverySource> base = s -> {
+            s.setPostSync(postSync(0, null, "z"));
+            s.setTrust(trusted());
+        };
+        source(base);
+        scan();
+        assertEquals(PostSyncState.Status.BIND_ERROR, p.getProperty(ManagedJobProperty.class).postSync.status);
+        source(base.andThen(
+                s -> s.setRepositories(new RepositorySelection(SelectionMode.ALL, List.of(), List.of("app")))));
+        ScanRecord r = scan();
+        assertTrue(p.isDisabled(), "disabled as an orphan: " + r.actions);
+        p.removeProperty(ParametersDefinitionProperty.class);
+        p.addProperty(
+                new ParametersDefinitionProperty(new ChoiceParameterDefinition("p", new String[] {"a", "z"}, null)));
+        source(base);
+        r = scan();
+        assertEquals("SUCCESS", r.outcome, r.errors + " " + r.actions);
+        assertFalse(p.isDisabled());
+        assertNotNull(p.getLastBuild(), r.actions.toString());
+    }
+
     /** A failed save rolls the fingerprints back and does not trigger the planned build. */
     @Test
     void failedSaveDoesNotBuildAndIsRetried() throws Exception {
