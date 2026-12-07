@@ -3,6 +3,7 @@ package io.jenkins.plugins.rjd;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -183,6 +184,15 @@ class ScanRunTest extends LocalSourceTestBase {
         assertTrue(failures.get(0).contains("configuration changed"), failures.toString());
     }
 
+    /** A saved checkout over plain HTTP with credentials is never contacted, e.g. for a post-sync build. */
+    @Test
+    void plainHttpCheckoutHeadIsNeverRead() throws Exception {
+        source(s -> {});
+        long start = System.nanoTime();
+        assertNull(ScanService.checkoutHead(null, "local", "http://10.255.255.1/app.git", "creds", "master", 0));
+        assertTrue(System.nanoTime() - start < 2_000_000_000L, "refused before any connection attempt");
+    }
+
     /** A targeted scan of a repository the source does not have fails instead of reporting success. */
     @Test
     void targetedScanOfUnknownRepositoryFails() throws Exception {
@@ -190,6 +200,6 @@ class ScanRunTest extends LocalSourceTestBase {
         source(s -> {});
         ScanRecord r = ScanService.scan("local", "appp", false, "test");
         assertEquals("FAILURE", r.outcome);
-        assertTrue(r.errors.get(0).contains("appp was not found"), r.errors.toString());
+        assertTrue(r.errors.get(0).startsWith("appp: selected but not found"), r.errors.toString());
     }
 }

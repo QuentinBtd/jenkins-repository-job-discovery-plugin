@@ -63,6 +63,190 @@ class JobLifecycleTest extends LocalSourceTestBase {
         assertTrue(authoritative.actions.stream().anyMatch(a -> a.type() == PlanAction.Type.DISABLE_ORPHAN));
     }
 
+    /** Lists like a hosted provider (not authoritative) and can report the repository as filtered out (archived). */
+    @org.jvnet.hudson.test.TestExtension("filteredRepositoryFollowsTheOrphanPolicy")
+    public static class FilteringGit extends io.jenkins.plugins.rjd.scm.GitProviderAdapter {
+        static volatile boolean archived;
+        static volatile boolean outOfScope;
+        static volatile boolean incomplete;
+        static volatile boolean direct;
+
+        @Override
+        public boolean inScope(io.jenkins.plugins.rjd.config.DiscoverySource s, String repository) {
+            return !outOfScope;
+        }
+
+        @Override
+        public String type() {
+            return "filtering-git";
+        }
+
+        @Override
+        public boolean listingIsAuthoritative() {
+            return false;
+        }
+
+        @Override
+        public io.jenkins.plugins.rjd.scm.Enumeration enumerate(
+                io.jenkins.plugins.rjd.config.DiscoverySource s,
+                io.jenkins.plugins.rjd.config.RepositoryMatcher matcher,
+                hudson.model.TaskListener listener) {
+            io.jenkins.plugins.rjd.scm.Enumeration en = super.enumerate(s, matcher, listener);
+            if (outOfScope) {
+                return new io.jenkins.plugins.rjd.scm.Enumeration(Map.of(), true, List.of());
+            }
+            return archived
+                    ? new io.jenkins.plugins.rjd.scm.Enumeration(
+                            Map.of(),
+                            !incomplete,
+                            incomplete ? List.of("other: HTTP 451") : List.of(),
+                            en.repositories().keySet(),
+                            direct)
+                    : en;
+        }
+    }
+
+    /** Lists one repository whose clone URL is plain HTTP, as a hosted provider on a plain-HTTP server would. */
+    @org.jvnet.hudson.test.TestExtension("plainHttpReadsWithCredentialsAreRefused")
+    public static class PlainHttpProvider extends io.jenkins.plugins.rjd.scm.GitProviderAdapter {
+        @Override
+        public String type() {
+            return "plain-http";
+        }
+
+        @Override
+        public io.jenkins.plugins.rjd.scm.Enumeration enumerate(
+                io.jenkins.plugins.rjd.config.DiscoverySource s,
+                io.jenkins.plugins.rjd.config.RepositoryMatcher matcher,
+                hudson.model.TaskListener listener) {
+            return new io.jenkins.plugins.rjd.scm.Enumeration(
+                    Map.of("app", gitSource(s, "app", "http://127.0.0.1:9/app.git")), true, List.of());
+        }
+    }
+
+    /** No manifest read sends discovery credentials over plain HTTP, whichever provider listed the repository. */
+    @Test
+    void plainHttpReadsWithCredentialsAreRefused() throws Exception {
+        com.cloudbees.plugins.credentials.SystemCredentialsProvider.getInstance()
+                .getCredentials()
+                .add(new com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl(
+                        com.cloudbees.plugins.credentials.CredentialsScope.GLOBAL, "token", null, "u", "p"));
+        io.jenkins.plugins.rjd.config.DiscoverySource s =
+                new io.jenkins.plugins.rjd.config.DiscoverySource("local", "plain-http");
+        s.setConfigBranch("master");
+        s.setCredentialsId("token");
+        s.setRemotes(List.of(new io.jenkins.plugins.rjd.config.GitRemote("app", "https://unused.invalid/app.git")));
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s));
+        ScanRecord r = scan();
+        assertTrue(
+                r.errors.stream().anyMatch(e -> e.contains("would send the discovery credentials over plain http://")),
+                r.errors.toString());
+    }
+
+    /** One plain-HTTP remote with credentials fails its own reads only: another repository's removal applies. */
+    @Test
+    void plainHttpRemoteDoesNotBlockOtherRemovals() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        com.cloudbees.plugins.credentials.SystemCredentialsProvider.getInstance()
+                .getCredentials()
+                .add(new com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl(
+                        com.cloudbees.plugins.credentials.CredentialsScope.GLOBAL, "token", null, "u", "p"));
+        io.jenkins.plugins.rjd.config.GitRemote bad =
+                new io.jenkins.plugins.rjd.config.GitRemote("bad", "http://127.0.0.1:9/bad.git");
+        source(
+                s -> {
+                    s.setReconciliation(policy(OrphanedJobAction.DISABLE, AdoptionPolicy.MATCH_SCM));
+                    s.setCredentialsId("token");
+                },
+                bad);
+        ScanRecord r = scan();
+        assertFalse(job("f/p").isDisabled(), r.actions + " " + r.errors);
+        assertTrue(r.errors.stream().anyMatch(e -> e.contains("plain http://")), r.errors.toString());
+        source(s -> {
+            s.setReconciliation(policy(OrphanedJobAction.DISABLE, AdoptionPolicy.MATCH_SCM));
+            s.setCredentialsId("token");
+            s.setRemotes(List.of(bad));
+        });
+        r = scan();
+        assertTrue(job("f/p").isDisabled(), r.actions + " " + r.errors);
+    }
+
+    /** A repository the provider still lists but a filter now excludes is an orphan, not a lost access. */
+    @Test
+    void filteredRepositoryFollowsTheOrphanPolicy() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p", "    displayName: Team F\n"), "Jenkinsfile", "echo 'x'"));
+        io.jenkins.plugins.rjd.config.DiscoverySource s =
+                new io.jenkins.plugins.rjd.config.DiscoverySource("local", "filtering-git");
+        s.setConfigBranch("master");
+        s.setRemotes(List.of(new io.jenkins.plugins.rjd.config.GitRemote("app", repo.toString())));
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(s));
+        FilteringGit.archived = false;
+        FilteringGit.outOfScope = false;
+        scan();
+        assertFalse(job("f/p").isDisabled());
+        FilteringGit.archived = true;
+        // a scan of that repository alone decides like a full scan
+        assertNotNull(folderOwner(), "the repository claims its folder's metadata");
+        ScanRecord r = ScanService.scan("local", "app", false, "test");
+        assertTrue(job("f/p").isDisabled(), r.actions + " " + r.errors);
+        assertNull(folderOwner(), "released by the targeted scan as by a full one: " + r.actions);
+        assertTrue(r.errors.isEmpty(), r.errors.toString());
+        job("f/p").makeDisabled(false);
+        r = scan();
+        assertTrue(job("f/p").isDisabled(), r.actions + " " + r.errors);
+        assertTrue(r.errors.isEmpty(), r.errors.toString());
+        // the source's owner or group changed: the previous scope's jobs are orphans, not a lost access
+        FilteringGit.archived = false;
+        FilteringGit.outOfScope = true;
+        job("f/p").makeDisabled(false);
+        r = scan();
+        assertTrue(job("f/p").isDisabled(), r.actions + " " + r.errors);
+        assertTrue(r.errors.isEmpty(), r.errors.toString());
+        // archived in an incomplete listing: never acted on (a later page could have replaced that answer); the
+        // failure is reported
+        FilteringGit.outOfScope = false;
+        FilteringGit.archived = true;
+        FilteringGit.incomplete = true;
+        try {
+            job("f/p").makeDisabled(false);
+            r = scan();
+            assertFalse(job("f/p").isDisabled(), r.actions + " " + r.errors);
+            assertTrue(r.errors.toString().contains("HTTP 451"), r.errors.toString());
+            r = ScanService.scan("local", "app", false, "test");
+            assertFalse(job("f/p").isDisabled(), r.actions + " " + r.errors);
+            // a direct lookup's answer is final: acted on although another lookup failed
+            FilteringGit.direct = true;
+            r = scan();
+            assertTrue(job("f/p").isDisabled(), r.actions + " " + r.errors);
+            assertTrue(r.errors.toString().contains("HTTP 451"), r.errors.toString());
+        } finally {
+            FilteringGit.direct = false;
+            FilteringGit.incomplete = false;
+        }
+    }
+
+    private String folderOwner() {
+        var p = ((com.cloudbees.hudson.plugins.folder.AbstractFolder<?>) j.jenkins.getItemByFullName("f"))
+                .getProperties()
+                .get(io.jenkins.plugins.rjd.ownership.ManagedFolderProperty.class);
+        return p == null ? null : p.metadataOwner;
+    }
+
+    /** A named repository the source does not return is reported, while the others are still managed. */
+    @Test
+    void missingExplicitTargetIsReported() throws Exception {
+        commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
+        source(s -> s.setRepositories(new io.jenkins.plugins.rjd.config.RepositorySelection(
+                io.jenkins.plugins.rjd.config.SelectionMode.EXPLICIT, List.of("app", "ghost"), List.of())));
+        ScanRecord r = scan();
+        assertNotNull(job("f/p"), r.errors.toString());
+        assertEquals(
+                List.of("ghost: selected but not found in the source, or not readable with its discovery credentials"),
+                r.errors);
+        // reported only: all pages were read, so other repositories still get their full lifecycle
+        assertTrue(r.enumerationComplete);
+    }
+
     /** Destinations are matched on the name Jenkins uses, not the manifest's spelling. */
     @Test
     void destinationsUseTheActualJenkinsName() throws Exception {

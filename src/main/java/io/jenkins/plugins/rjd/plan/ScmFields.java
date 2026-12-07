@@ -51,7 +51,7 @@ record ScmFields(
     record Source(hudson.scm.SCM scm, String scriptPath, boolean lightweight, boolean yaml) {}
 
     /** @return null for any other definition (inline script, other plugins) */
-    private static Source source(FlowDefinition definition) {
+    static Source source(FlowDefinition definition) {
         // exact classes: a subclass may interpret the file otherwise (pipeline-as-yaml's own one parses YAML)
         if (definition != null && definition.getClass() == CpsScmFlowDefinition.class) {
             CpsScmFlowDefinition def = (CpsScmFlowDefinition) definition;

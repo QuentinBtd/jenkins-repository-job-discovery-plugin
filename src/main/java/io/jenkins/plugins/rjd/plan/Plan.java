@@ -14,6 +14,8 @@ public final class Plan {
     /** Folder path to its metadata owner that no longer declares it: the Applier lets another take over or clear. */
     public final java.util.Map<String, String> releasedFolderOwners =
             new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** Whether the source's repository identifiers are case-sensitive (generic Git) or not (e.g. GitHub). */
+    public boolean caseSensitive = true;
     /** Allowed destination globs the plan was computed with; rechecked on actual item names when applying. */
     public List<String> destinations;
 

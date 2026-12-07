@@ -63,6 +63,19 @@ public final class Planner {
     /** Dry run: plan from each job's recovered state, computed on a copy as a real scan would have saved it. */
     private boolean simulateRecovery;
 
+    /** Repositories the provider confirmed are filtered out (e.g. archived): see Enumeration#confirmedExclusions. */
+    private Set<String> excluded = Set.of();
+
+    public Planner excluding(Set<String> excluded) {
+        this.excluded = excluded;
+        return this;
+    }
+
+    /** Missing from a complete listing, or a confirmed exclusion whatever happened to the other repositories. */
+    private boolean unlisted(String repo) {
+        return (enumerated != null && !enumerated.contains(repo)) || excluded.contains(repo);
+    }
+
     public Planner simulatingRecovery(boolean simulate) {
         this.simulateRecovery = simulate;
         return this;
@@ -82,6 +95,8 @@ public final class Planner {
         this.scope = scope;
         this.plan = new Plan();
         this.plan.reconciliation = source.reconciliation();
+        this.plan.caseSensitive = io.jenkins.plugins.rjd.scm.ProviderRegistry.caseSensitive(
+                source.source().getType());
         this.plan.destinations = List.copyOf(source.trust().getDestinations());
         source.trust().getDestinations().forEach(d -> destinations.add(AntGlob.compile(d, true)));
         source.trust().getTrustedBranches().forEach(b -> trustedBranches.add(AntGlob.compile(b, true)));
@@ -334,13 +349,12 @@ public final class Planner {
         if (r != null) {
             return !r.itemErrors.containsKey(path) && !r.itemErrors.containsKey(RepositoryResult.ruleKey(path));
         }
-        // as for orphan jobs: a repository gone from a complete, authoritative listing of this source (never on
-        // a targeted scan)
+        // as for orphan jobs: a repository gone from a complete, authoritative listing of this source (on a
+        // targeted scan, only the targeted repository)
         String repo = repositoryOf(owner);
         return repo != null
-                && scope == null
-                && enumerated != null
-                && !enumerated.contains(repo)
+                && (scope == null || scope.contains(repo))
+                && unlisted(repo)
                 && absenceIsAuthoritative.test(repo);
     }
 
@@ -486,7 +500,7 @@ public final class Planner {
             return;
         }
         if (prop == null) {
-            String why = adoptable(job, j, repo, source.reconciliation());
+            String why = adoptable(job, j, repo, source.reconciliation(), plan.caseSensitive);
             if (why != null) {
                 plan.actions.add(PlanAction.of(Type.CONFLICT, path, repo, why));
             } else {
@@ -585,8 +599,13 @@ public final class Planner {
     }
 
     /** Also used by the Applier against the live job right before adopting it. */
+    /** @param caseSensitive the source provider's rule for repository identifiers ("Acme/Tools" is GitHub's tools) */
     static String adoptable(
-            WorkflowJob job, DesiredJob j, String repo, io.jenkins.plugins.rjd.config.ReconciliationSettings rs) {
+            WorkflowJob job,
+            DesiredJob j,
+            String repo,
+            io.jenkins.plugins.rjd.config.ReconciliationSettings rs,
+            boolean caseSensitive) {
         AdoptionPolicy policy = rs.getAdoptionPolicy();
         switch (policy) {
             case MATCH_SCM -> {
@@ -608,7 +627,9 @@ public final class Planner {
                 if (list != null
                         && list.stream()
                                 .anyMatch(a -> j.fullName().equalsIgnoreCase(a.getItem()) // Jenkins' own item-name rule
-                                        && repo.equals(a.getRepository()))) {
+                                        && (caseSensitive
+                                                ? repo.equals(a.getRepository())
+                                                : repo.equalsIgnoreCase(a.getRepository())))) {
                     return null;
                 }
                 return "existing unowned job; no explicit adoption mapping for this repository";
@@ -965,7 +986,7 @@ public final class Planner {
                     continue;
                 }
                 why = r.status == RepositoryResult.Status.ABSENT ? "manifest removed" : "no longer declared";
-            } else if (enumerated != null && !enumerated.contains(p.repository)) {
+            } else if (unlisted(p.repository)) {
                 if (!absenceIsAuthoritative.test(p.repository)) {
                     // still selected but not listed: lost read access is not a deletion, but it is not healthy
                     // either; one error per repository makes the scan partial

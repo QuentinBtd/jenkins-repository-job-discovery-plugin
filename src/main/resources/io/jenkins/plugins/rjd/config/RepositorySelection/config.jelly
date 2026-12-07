@@ -14,4 +14,8 @@
   <r:lines field="includes" title="Includes" value="${instance.includes}"
            description="EXPLICIT: exact identifiers. ANT: globs. REGEX: whole-identifier regexes. Empty in ALL."/>
   <r:lines field="excludes" title="Excludes" value="${instance.excludes}" description="Exclusions always win."/>
+  <r:choice field="includeArchived" title="Archived repositories" value="${instance.includeArchived}" options="true,false"
+            inherit="(provider default: included)" description="Only for providers that report it (see docs/providers.md)."/>
+  <r:choice field="includeForks" title="Forks" value="${instance.includeForks}" options="true,false"
+            inherit="(provider default: included)" description="Only for providers that report it (see docs/providers.md)."/>
 </j:jelly>

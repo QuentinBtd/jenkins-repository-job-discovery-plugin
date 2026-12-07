@@ -127,17 +127,32 @@ class OperationsTest {
                 IllegalArgumentException.class,
                 () -> RepositoryJobDiscoveryConfiguration.get()
                         .setSources(List.of(new DiscoverySource("dup", "git"), new DiscoverySource("dup", "git"))));
+        // a filter the provider cannot apply is refused when saved, as every scan would refuse the source
+        List<String> before = RepositoryJobDiscoveryConfiguration.get().getSources().stream()
+                .map(DiscoverySource::getName)
+                .toList();
+        DiscoverySource forks = new DiscoverySource("forks", "git");
+        forks.getRepositories().setIncludeForks(true);
+        e = assertThrows(
+                IllegalArgumentException.class,
+                () -> RepositoryJobDiscoveryConfiguration.get().setSources(List.of(forks)));
+        assertTrue(e.getMessage().contains("includeForks is not supported"), e.getMessage());
+        assertEquals(
+                before,
+                RepositoryJobDiscoveryConfiguration.get().getSources().stream()
+                        .map(DiscoverySource::getName)
+                        .toList());
     }
 
     @Test
     void absentOptionalProviderIsReported() throws Exception {
         assertNull(ProviderRegistry.availability("gerrit"));
-        assertTrue(ProviderRegistry.availability("github").contains("github-branch-source"));
+        assertTrue(ProviderRegistry.availability("gitlab").contains("gitlab-branch-source"));
         assertTrue(ProviderRegistry.availability("svn").contains("unknown provider type"));
-        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("gh", "github")));
-        ScanRecord r = ScanService.scan("gh", null, false, "test");
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("gl", "gitlab")));
+        ScanRecord r = ScanService.scan("gl", null, false, "test");
         assertEquals("FAILURE", r.outcome);
-        assertTrue(r.errors.get(0).contains("github-branch-source"));
+        assertTrue(r.errors.get(0).contains("gitlab-branch-source"));
     }
 
     @Test

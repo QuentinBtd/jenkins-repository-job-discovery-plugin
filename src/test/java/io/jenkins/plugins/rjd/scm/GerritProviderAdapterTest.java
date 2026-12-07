@@ -1,6 +1,7 @@
 package io.jenkins.plugins.rjd.scm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.jenkins.plugins.rjd.config.DiscoverySource;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,22 @@ class GerritProviderAdapterTest {
         assertEquals(
                 "ssh://jenkins@gerrit.example.com:29418/group/p",
                 ProviderAdapter.expand("ssh://jenkins@gerrit.example.com:29418/${repository}", "group/p"));
+    }
+
+    /** Manifests are read with Git at the server URL: with credentials, never over plain HTTP (loopback too). */
+    @Test
+    void credentialsNeedHttps(JenkinsRule j) {
+        assertTrue(new GerritProviderAdapter()
+                .validate(source("http://127.0.0.1:8080", "http")).stream()
+                        .anyMatch(e -> e.contains("url must be https://")));
+        // refused when saved too, the current sources kept
+        var config = io.jenkins.plugins.rjd.config.RepositoryJobDiscoveryConfiguration.get();
+        java.util.List<DiscoverySource> before = config.getSources();
+        IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> config.setSources(java.util.List.of(source("http://127.0.0.1:8080", "http"))));
+        assertTrue(e.getMessage().contains("url must be https://"), e.getMessage());
+        org.junit.jupiter.api.Assertions.assertEquals(before, config.getSources());
     }
 
     @Test

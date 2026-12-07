@@ -13,9 +13,9 @@ class ExplainTest {
                         + " status code 128:\nstdout:\nstderr: remote: Unauthorized\nfatal: Authentication failed for"
                         + " 'https://gerrit.example.com/run-tools/'";
         assertEquals(
-                "authentication refused by the server for https://gerrit.example.com/run-tools/: check the"
-                        + " source's discovery credentials (Gerrit: \"Username with password\" holding the Gerrit HTTP"
-                        + " password, not an SSH key)",
+                "authentication refused by the server for https://gerrit.example.com/run-tools/: check that the"
+                        + " source's discovery credentials may read the repository over Git on that host (Gerrit:"
+                        + " \"Username with password\" holding the HTTP password, not an SSH key)",
                 ScanService.explain(new RuntimeException(raw)));
         assertEquals("read failed: boom", ScanService.explain(new RuntimeException("\nboom\nmore")));
     }

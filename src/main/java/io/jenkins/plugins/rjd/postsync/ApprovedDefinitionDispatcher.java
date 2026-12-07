@@ -98,6 +98,21 @@ public class ApprovedDefinitionDispatcher extends QueueTaskDispatcher {
 
     /** Why an automatic request or a retry among these causes must not run now, or null. */
     static Refusal refusal(WorkflowJob job, Queue.Item item) {
+        String unsafe = item.getCauses().stream().anyMatch(c -> c instanceof RepositorySyncCause)
+                ? io.jenkins.plugins.rjd.plan.Applier.unsafeCheckout(job)
+                : null;
+        if (unsafe != null) {
+            // any build this plugin queued, an operator's too, against the live checkout that would run; the job's
+            // current attempt, whichever of the merged causes it is, decides the status: a retry never becomes
+            // replayable as a new build once the checkout is fixed
+            ManagedJobProperty p = job.getProperty(ManagedJobProperty.class);
+            PostSyncState current = p == null ? null : p.postSync;
+            boolean retry = item.getCauses().stream()
+                    .anyMatch(c -> c instanceof RepositorySyncCause r
+                            && r.isRetry()
+                            && (current == null || PostSyncService.matches(List.of(c), current)));
+            return new Refusal(unsafe, retry ? PostSyncState.Status.INPUTS_CHANGED : PostSyncState.Status.SUPPRESSED);
+        }
         for (Cause c : item.getCauses()) {
             if (c instanceof RepositorySyncCause r && (r.getApproved() != null || r.isRetry())) {
                 // an automatic retry passes both: the source's live approval, then its own inputs
@@ -221,6 +236,12 @@ public class ApprovedDefinitionDispatcher extends QueueTaskDispatcher {
         }
         if (job.isDisabled()) {
             return "job disabled";
+        }
+        if (r.getApproved().credentialsId() != null
+                && !io.jenkins.plugins.rjd.config.DiscoverySource.secureForGitPasswords(
+                        r.getApproved().remote())) {
+            // e.g. approved before plain-HTTP checkouts were refused: its checkout would send the password in clear
+            return "the job checks out over plain http:// with credentials";
         }
         RepositoryJobDiscoveryConfiguration cfg = RepositoryJobDiscoveryConfiguration.get();
         long generation = cfg.getGeneration();

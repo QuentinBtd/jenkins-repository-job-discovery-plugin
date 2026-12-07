@@ -14,6 +14,54 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 class DispatcherSealTest {
     private static final String CHANGED = "job ownership changed since the request was approved";
 
+    /** A queued retry refused for a plain-HTTP checkout is retired: never replayed as a new build once fixed. */
+    @Test
+    void plainHttpRefusalRetiresRetries(JenkinsRule j) throws Exception {
+        WorkflowJob job = j.createProject(WorkflowJob.class, "plain");
+        job.setDefinition(new org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition(
+                new hudson.plugins.git.GitSCM(
+                        List.of(new hudson.plugins.git.UserRemoteConfig(
+                                "http://127.0.0.1:9/app.git", null, null, "creds")),
+                        List.of(new hudson.plugins.git.BranchSpec("*/master")),
+                        null,
+                        null,
+                        List.of()),
+                "Jenkinsfile"));
+        RepositorySyncCause retry =
+                new RepositorySyncCause("local", "app", "master", "r", List.of("created"), "i", "a2", null, "inputs");
+        job.scheduleBuild2(3600, new hudson.model.CauseAction(retry));
+        assertEquals(
+                io.jenkins.plugins.rjd.ownership.PostSyncState.Status.INPUTS_CHANGED,
+                ApprovedDefinitionDispatcher.refusal(job, j.jenkins.getQueue().getItem(job))
+                        .status());
+        j.jenkins.getQueue().clear();
+        RepositorySyncCause first =
+                new RepositorySyncCause("local", "app", "master", "r", List.of("created"), "i", "a", null, null);
+        job.scheduleBuild2(3600, new hudson.model.CauseAction(first));
+        assertEquals(
+                io.jenkins.plugins.rjd.ownership.PostSyncState.Status.SUPPRESSED,
+                ApprovedDefinitionDispatcher.refusal(job, j.jenkins.getQueue().getItem(job))
+                        .status());
+        j.jenkins.getQueue().clear();
+        // merged into one item (an older request and the current retry): the current attempt decides, either order
+        ManagedJobProperty prop = new ManagedJobProperty();
+        prop.postSync = new io.jenkins.plugins.rjd.ownership.PostSyncState();
+        prop.postSync.intentId = "i";
+        prop.postSync.requestId = "a2";
+        job.addProperty(prop);
+        for (List<hudson.model.Cause> order :
+                List.of(List.<hudson.model.Cause>of(first, retry), List.<hudson.model.Cause>of(retry, first))) {
+            job.scheduleBuild2(3600, new hudson.model.CauseAction(order));
+            assertEquals(
+                    io.jenkins.plugins.rjd.ownership.PostSyncState.Status.INPUTS_CHANGED,
+                    ApprovedDefinitionDispatcher.refusal(
+                                    job, j.jenkins.getQueue().getItem(job))
+                            .status(),
+                    order.toString());
+            j.jenkins.getQueue().clear();
+        }
+    }
+
     /** A queued automatic build is refused once its job's ownership seal is broken, as the scanner sees it. */
     @Test
     void dispatchNeedsSealedOwnership(JenkinsRule j) throws Exception {

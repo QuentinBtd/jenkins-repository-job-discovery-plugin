@@ -263,6 +263,13 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
             } catch (IllegalArgumentException e) {
                 errors.add(where + "." + e.getMessage());
             }
+            io.jenkins.plugins.rjd.scm.ProviderAdapter adapter =
+                    s.getType() == null ? null : io.jenkins.plugins.rjd.scm.ProviderAdapter.forType(s.getType());
+            if (adapter != null) {
+                for (String e : adapter.configErrors(s)) {
+                    errors.add(where + "." + e);
+                }
+            }
             validateCommon(where, s.getConfigPath(), s.getConfigBranch(), s.getScan(), s.getTrust(), errors);
             validatePostSync(where, s.getPostSync(), errors);
             // before any save path: a token in these URLs would land in the global configuration and its backups

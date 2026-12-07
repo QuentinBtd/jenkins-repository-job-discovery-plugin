@@ -250,11 +250,22 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
      */
     public static String checkDiscoveryCredentials(String type, String credentialsId, String url) {
         // first, and without the URL: no form message may echo a token typed into it
-        if ("gerrit".equals(type) && io.jenkins.plugins.rjd.resolve.Resolver.embedsCredentials(url)) {
+        if (io.jenkins.plugins.rjd.resolve.Resolver.embedsCredentials(url)) {
             return "the server URL embeds credentials: remove them and select credentials instead";
         }
-        if (!"gerrit".equals(type) || Util.fixEmptyAndTrim(credentialsId) == null) {
+        if (Util.fixEmptyAndTrim(credentialsId) == null) {
             return null;
+        }
+        io.jenkins.plugins.rjd.scm.ProviderAdapter provider =
+                type == null ? null : io.jenkins.plugins.rjd.scm.ProviderAdapter.forType(type);
+        String refused = provider == null ? null : provider.refusesCredentials(Util.fixEmptyAndTrim(url));
+        if (refused != null) {
+            return refused; // before any lookup
+        }
+        if (!"gerrit".equals(type)) {
+            return "git".equals(type) || type == null
+                    ? null
+                    : checkHostedDiscoveryCredentials(type, credentialsId, url);
         }
         String base = Util.fixEmptyAndTrim(url) == null ? null : io.jenkins.plugins.rjd.util.Paths.gerritBase(url);
         if (base != null && !secureForPasswords(base)) {
@@ -321,20 +332,163 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
         }
     }
 
+    /** A hosted provider lists and reads over HTTPS: an SSH key the form offered would fail every scan. */
+    private static String checkHostedDiscoveryCredentials(String type, String credentialsId, String url) {
+        io.jenkins.plugins.rjd.scm.ProviderAdapter adapter = io.jenkins.plugins.rjd.scm.ProviderAdapter.forType(type);
+        // looked up where it is used, as the scan does, and of a kind the provider accepts in the lookup itself: the
+        // same ID may be another kind in another domain (e.g. an SSH key for other paths of the same host)
+        List<com.cloudbees.plugins.credentials.domains.DomainRequirement> where =
+                adapter == null ? List.of() : usedAt(adapter, Util.fixEmptyAndTrim(url));
+        com.cloudbees.plugins.credentials.CredentialsMatcher usable = adapter == null
+                ? CredentialsMatchers.instanceOf(StandardUsernamePasswordCredentials.class)
+                : adapter.discoveryCredentials();
+        // (a lookup keeps one credential per ID: usernames with password first, so another kind of the same ID
+        // listed first cannot hide one)
+        StandardUsernameCredentials c = CredentialsMatchers.firstOrNull(
+                com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                        StandardUsernamePasswordCredentials.class,
+                        jenkins.model.Jenkins.get(),
+                        hudson.security.ACL.SYSTEM2,
+                        where),
+                CredentialsMatchers.allOf(CredentialsMatchers.withId(credentialsId), usable));
+        if (c == null) {
+            c = CredentialsMatchers.firstOrNull(
+                    com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                            StandardUsernameCredentials.class,
+                            jenkins.model.Jenkins.get(),
+                            hudson.security.ACL.SYSTEM2,
+                            where),
+                    CredentialsMatchers.allOf(CredentialsMatchers.withId(credentialsId), usable));
+        }
+        if (c == null && !available(credentialsId, List.of())) {
+            // deleted since it was selected: the scan would refuse it before listing anything
+            return "credentials '" + credentialsId + "' not found in the global credentials store";
+        }
+        StandardUsernameCredentials other = c != null
+                ? null
+                : CredentialsMatchers.firstOrNull(
+                        com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                                StandardUsernameCredentials.class,
+                                jenkins.model.Jenkins.get(),
+                                hudson.security.ACL.SYSTEM2,
+                                where),
+                        CredentialsMatchers.withId(credentialsId));
+        // only another kind there: refused; none there at all is reported by the host checks below
+        if (other != null) {
+            return "credentials '" + credentialsId + "' are a "
+                    + other.getDescriptor().getDisplayName()
+                    + ", which " + ProviderRegistry.displayName(type) + " discovery cannot use (see"
+                    + " docs/providers.md; an SSH key can be the checkout credentials)";
+        }
+        if (adapter == null) {
+            return null;
+        }
+        // listed through the API, manifests read over Git: the API URL as it is, and the Git host (each clone URL's
+        // path is the Git plugin's to check, e.g. a domain limited to one owner's repositories)
+        String u = Util.fixEmptyAndTrim(url);
+        String api = adapter.apiUrl(u);
+        // c was looked up there already (usedAt: the API URL when there is one)
+        if (api != null && c == null) {
+            return "credentials '" + credentialsId + "' are not available for " + api
+                    + " (their credentials domain excludes it)";
+        }
+        String git = adapter.defaultCheckoutBase(u);
+        if (git == null) {
+            return null;
+        }
+        // any usable credential of that ID on the host: a domain may limit each one to some paths (e.g. an SSH key for
+        // another owner's repositories), so which one a clone URL gets is the scan's to check, never the host's
+        // (usernames with password first: a lookup keeps one credential per ID)
+        List<com.cloudbees.plugins.credentials.domains.DomainRequirement> host =
+                URIRequirementBuilder.fromUri(git).withoutPath().build();
+        StandardUsernameCredentials read = CredentialsMatchers.firstOrNull(
+                com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                        StandardUsernamePasswordCredentials.class,
+                        jenkins.model.Jenkins.get(),
+                        hudson.security.ACL.SYSTEM2,
+                        host),
+                CredentialsMatchers.allOf(CredentialsMatchers.withId(credentialsId), usable));
+        if (read == null) {
+            read = CredentialsMatchers.firstOrNull(
+                    com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                            StandardUsernameCredentials.class,
+                            jenkins.model.Jenkins.get(),
+                            hudson.security.ACL.SYSTEM2,
+                            host),
+                    CredentialsMatchers.withId(credentialsId));
+        }
+        if (read == null) {
+            return "credentials '" + credentialsId + "' are not available for " + git
+                    + ", where manifests are read with Git (their credentials domain excludes this host)";
+        }
+        // (without a single API URL, e.g. Bitbucket, credentials differ by path: each repository's own clone URL
+        // is checked by the scan, never the host as a whole)
+        if (api != null && !usable.matches(read)) {
+            return "credentials '" + credentialsId + "' are a "
+                    + read.getDescriptor().getDisplayName() + " at "
+                    + git + ", where manifests are read over HTTPS: " + ProviderRegistry.displayName(type)
+                    + " discovery cannot use it there";
+        }
+        return null;
+    }
+
+    /** Where a provider's discovery credentials are used: its API URL, else its Git host. */
+    private static List<com.cloudbees.plugins.credentials.domains.DomainRequirement> usedAt(
+            io.jenkins.plugins.rjd.scm.ProviderAdapter adapter, String url) {
+        String api = adapter.apiUrl(url);
+        if (api != null) {
+            return URIRequirementBuilder.fromUri(api).build();
+        }
+        String git = adapter.defaultCheckoutBase(url);
+        return git == null
+                ? List.of()
+                : URIRequirementBuilder.fromUri(git).withoutPath().build();
+    }
+
+    private static boolean available(
+            String credentialsId, List<com.cloudbees.plugins.credentials.domains.DomainRequirement> requirements) {
+        return CredentialsMatchers.firstOrNull(
+                        com.cloudbees.plugins.credentials.CredentialsProvider.lookupCredentialsInItemGroup(
+                                StandardUsernameCredentials.class,
+                                jenkins.model.Jenkins.get(),
+                                hudson.security.ACL.SYSTEM2,
+                                requirements),
+                        CredentialsMatchers.withId(credentialsId))
+                != null;
+    }
+
     /** HTTPS, or a loopback address where nothing leaves the machine. */
-    static boolean secureForPasswords(String url) {
+    public static boolean secureForPasswords(String url) {
         try {
             java.net.URI u = java.net.URI.create(url);
             if ("https".equalsIgnoreCase(u.getScheme())) {
                 return true;
             }
-            String host = u.getHost();
-            // literal loopback addresses only: a host name is checked and then resolved again by the client,
-            // possibly to another address. Literals are parsed without any lookup.
+            return literalLoopback(u.getHost());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * For a password Git sends: anything but plain {@code http://}, loopback included. Git also honors proxies of
+     * its own (its configuration, the environment of the controller or agent), so a loopback URL may still leave the
+     * machine; only the REST client, which sets its own proxy selector, keeps the loopback exception.
+     */
+    public static boolean secureForGitPasswords(String url) {
+        return url != null && !url.trim().regionMatches(true, 0, "http://", 0, 7);
+    }
+
+    /**
+     * A literal loopback address. Host names are not accepted: one is checked and then resolved again by the
+     * client, possibly to another address; literals are parsed without any lookup.
+     */
+    public static boolean literalLoopback(String host) {
+        try {
             return host != null
                     && (host.startsWith("[") || host.matches("\\d{1,3}(\\.\\d{1,3}){3}"))
                     && java.net.InetAddress.getByName(host).isLoopbackAddress();
-        } catch (IllegalArgumentException | java.net.UnknownHostException e) {
+        } catch (java.net.UnknownHostException e) {
             return false;
         }
     }
@@ -357,23 +511,52 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
         /** Gerrit discovery goes through HTTP (REST API and Git over HTTPS): only username + password fits. */
         public ListBoxModel doFillCredentialsIdItems(
                 @QueryParameter String type, @QueryParameter String url, @QueryParameter String credentialsId) {
+            // hosted providers and Gerrit read over HTTPS with a token or password: SSH keys are for checkout only
+            io.jenkins.plugins.rjd.scm.ProviderAdapter adapter =
+                    type == null ? null : io.jenkins.plugins.rjd.scm.ProviderAdapter.forType(type);
+            if (adapter != null && adapter.refusesCredentials(Util.fixEmptyAndTrim(url)) != null) {
+                // e.g. Bitbucket Cloud: only anonymous discovery can work, so no credential is offered
+                return new StandardListBoxModel().includeEmptyValue().includeCurrentValue(credentialsId);
+            }
+            // filtered where the credentials are used: the API URL, else the Git host (e.g. Bitbucket, whose
+            // credentials are only checked per request path)
             return credentials(
-                    "gerrit".equals(type)
-                            ? StandardUsernamePasswordCredentials.class
-                            : StandardUsernameCredentials.class,
-                    url,
-                    credentialsId);
+                    StandardUsernameCredentials.class,
+                    adapter == null
+                            ? URIRequirementBuilder.fromUri(Util.fixEmptyAndTrim(url))
+                                    .build()
+                            : usedAt(adapter, Util.fixEmptyAndTrim(url)),
+                    credentialsId,
+                    adapter == null ? CredentialsMatchers.always() : adapter.discoveryCredentials());
         }
 
         /** Filtered by the host jobs check out from: the checkout template's when set, else the discovery URL. */
         public ListBoxModel doFillCheckoutCredentialsIdItems(
+                @QueryParameter String type,
                 @QueryParameter String url,
                 @QueryParameter String checkoutUrlTemplate,
                 @QueryParameter String checkoutCredentialsId) {
             String template = Util.fixEmptyAndTrim(checkoutUrlTemplate);
-            String checkoutUrl =
-                    template == null ? url : io.jenkins.plugins.rjd.scm.ProviderAdapter.expand(template, "repository");
-            return credentials(StandardUsernameCredentials.class, checkoutUrl, checkoutCredentialsId);
+            io.jenkins.plugins.rjd.scm.ProviderAdapter adapter =
+                    type == null ? null : io.jenkins.plugins.rjd.scm.ProviderAdapter.forType(type);
+            if (template != null && !template.contains("${repository}")) {
+                return credentials(StandardUsernameCredentials.class, template, checkoutCredentialsId);
+            }
+            if (template != null) {
+                // each repository has its own path: filtered on the host only, never on a placeholder's path
+                return credentials(
+                        StandardUsernameCredentials.class,
+                        hostOnly(io.jenkins.plugins.rjd.scm.ProviderAdapter.expand(template, "repository")),
+                        checkoutCredentialsId,
+                        CredentialsMatchers.always());
+            }
+            // only the checkout host is known (each repository's path is not): never filtered on an empty path
+            String base = adapter == null ? url : adapter.defaultCheckoutBase(Util.fixEmptyAndTrim(url));
+            return credentials(
+                    StandardUsernameCredentials.class,
+                    hostOnly(base),
+                    checkoutCredentialsId,
+                    CredentialsMatchers.always());
         }
 
         public FormValidation doCheckCredentialsId(
@@ -388,18 +571,32 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
         /** Global credentials usable by Git; only listed to administrators. */
         private static ListBoxModel credentials(
                 Class<? extends StandardUsernameCredentials> kind, String url, String current) {
+            return credentials(
+                    kind,
+                    URIRequirementBuilder.fromUri(Util.fixEmptyAndTrim(url)).build(),
+                    current,
+                    CredentialsMatchers.always());
+        }
+
+        /** Scheme, host and port of {@code url}, without its path. */
+        private static List<com.cloudbees.plugins.credentials.domains.DomainRequirement> hostOnly(String url) {
+            return URIRequirementBuilder.fromUri(Util.fixEmptyAndTrim(url))
+                    .withoutPath()
+                    .build();
+        }
+
+        private static ListBoxModel credentials(
+                Class<? extends StandardUsernameCredentials> kind,
+                List<com.cloudbees.plugins.credentials.domains.DomainRequirement> requirements,
+                String current,
+                com.cloudbees.plugins.credentials.CredentialsMatcher matcher) {
             if (!jenkins.model.Jenkins.get().hasPermission(jenkins.model.Jenkins.ADMINISTER)) {
                 return new StandardListBoxModel().includeCurrentValue(current);
             }
             return new StandardListBoxModel()
                     .includeEmptyValue()
                     .includeMatchingAs(
-                            hudson.security.ACL.SYSTEM2,
-                            jenkins.model.Jenkins.get(),
-                            kind,
-                            URIRequirementBuilder.fromUri(Util.fixEmptyAndTrim(url))
-                                    .build(),
-                            CredentialsMatchers.always())
+                            hudson.security.ACL.SYSTEM2, jenkins.model.Jenkins.get(), kind, requirements, matcher)
                     .includeCurrentValue(current);
         }
 
@@ -467,7 +664,12 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
             int code;
             String body = null;
             // the request timeout ends with the headers: this deadline also covers a body a stalled proxy never ends
-            try (java.net.http.HttpClient client = hudson.ProxyConfiguration.newHttpClient()) {
+            // the plain-HTTP exception is for a literal loopback address only: never routed through a proxy
+            try (java.net.http.HttpClient client = literalLoopback(uri.getHost())
+                    ? java.net.http.HttpClient.newBuilder()
+                            .proxy(java.net.http.HttpClient.Builder.NO_PROXY)
+                            .build()
+                    : hudson.ProxyConfiguration.newHttpClient()) {
                 java.util.concurrent.atomic.AtomicBoolean expired = new java.util.concurrent.atomic.AtomicBoolean();
                 var deadline = java.util.concurrent.CompletableFuture.runAsync(
                         () -> {

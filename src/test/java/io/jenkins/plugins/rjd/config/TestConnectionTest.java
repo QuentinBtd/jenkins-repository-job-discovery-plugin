@@ -161,6 +161,29 @@ class TestConnectionTest {
         }
     }
 
+    /** A loopback Gerrit is tested directly: never through Jenkins' proxy, which would see the password. */
+    @Test
+    void loopbackIsNeverProxied(JenkinsRule j) throws Exception {
+        HttpServer gerrit = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        gerrit.createContext("/config/server/version", ex -> {
+            byte[] body = ")]}'\n\"3.9.1\"".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        gerrit.start();
+        j.jenkins.setProxy(new hudson.ProxyConfiguration("proxy.invalid", 3128));
+        try {
+            DiscoverySource.DescriptorImpl d = j.jenkins.getDescriptorByType(DiscoverySource.DescriptorImpl.class);
+            FormValidation v = d.doTestConnection(
+                    "gerrit", "http://127.0.0.1:" + gerrit.getAddress().getPort() + "/", "");
+            assertTrue(v.getMessage().contains("Reached Gerrit"), v.getMessage());
+        } finally {
+            j.jenkins.setProxy(null);
+            gerrit.stop(0);
+        }
+    }
+
     /** Plain HTTP with credentials only to a literal loopback address, never a host name. */
     @Test
     void onlyLiteralLoopbackMayUsePlainHttp() {
