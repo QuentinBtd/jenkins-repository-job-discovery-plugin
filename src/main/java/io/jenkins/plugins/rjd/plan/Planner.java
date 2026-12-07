@@ -1024,7 +1024,7 @@ public final class Planner {
         switch (source.reconciliation().getOrphanedJobAction()) {
             case KEEP -> keepOrphan(job, p, why);
             case DISABLE -> {
-                if (p.orphaned && job.isDisabled()) {
+                if (markedOrphan(p) && job.isDisabled()) {
                     plan.actions.add(
                             PlanAction.of(Type.NOOP, job.getFullName(), p.repository, "orphan already disabled"));
                 } else {

@@ -701,13 +701,7 @@ class PostSyncQueueTest extends LocalSourceTestBase {
         long id = p.getProperty(ManagedJobProperty.class).postSync.queueId;
         new CauseAction(new hudson.model.Cause.UserIdCause())
                 .foldIntoExisting(j.jenkins.getQueue().getItem(id), p, List.of());
-        // excluded: the retired automatic request alone would fail every dispatch check
-        source(s -> {
-            s.setPostSync(ps);
-            s.setTrust(trusted());
-            s.setReconciliation(rs);
-            s.setRepositories(new RepositorySelection(SelectionMode.ALL, List.of(), List.of("app")));
-        });
+        commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
         ScanRecord r = ScanService.scan("local", null, false, "test");
         assertTrue(p.getProperty(ManagedJobProperty.class).orphaned, r.actions.toString());
         Queue.Item item = j.jenkins.getQueue().getItem(id);
@@ -721,12 +715,23 @@ class PostSyncQueueTest extends LocalSourceTestBase {
     /** A job already marked orphaned next to a queued automatic attempt (a restored config.xml) still withdraws it. */
     @Test
     void premarkedOrphanStillWithdrawsItsQueuedBuild() throws Exception {
+        premarkedOrphanWithdraws(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP, "MARK_ORPHAN f/p");
+    }
+
+    /** The same under DISABLE, with the restored configuration also disabled. */
+    @Test
+    void premarkedDisabledOrphanStillWithdrawsItsQueuedBuild() throws Exception {
+        premarkedOrphanWithdraws(io.jenkins.plugins.rjd.config.OrphanedJobAction.DISABLE, "DISABLE_ORPHAN f/p");
+    }
+
+    private void premarkedOrphanWithdraws(io.jenkins.plugins.rjd.config.OrphanedJobAction policy, String action)
+            throws Exception {
         commit(Map.of(".jenkins/config.yaml", job("f", "p"), "Jenkinsfile", "echo 'x'"));
         PostSyncSettings ps = new PostSyncSettings();
         ps.setEnabled(true);
         ps.setQuietPeriod(3600); // stays queued
         ReconciliationSettings rs = new ReconciliationSettings();
-        rs.setOrphanedJobAction(io.jenkins.plugins.rjd.config.OrphanedJobAction.KEEP);
+        rs.setOrphanedJobAction(policy);
         source(s -> {
             s.setPostSync(ps);
             s.setTrust(trusted());
@@ -737,9 +742,12 @@ class PostSyncQueueTest extends LocalSourceTestBase {
         ManagedJobProperty prop = p.getProperty(ManagedJobProperty.class);
         assertEquals(1, j.jenkins.getQueue().getItems(p).size());
         prop.orphaned = true; // not sealed: carried by a restored configuration
+        if (policy == io.jenkins.plugins.rjd.config.OrphanedJobAction.DISABLE) {
+            p.setDisabled(true); // as restored: makeDisabled would also cancel the queued build
+        }
         commit(Map.of(".jenkins/config.yaml", "version: 1\nfolders: []\n"));
         ScanRecord r = ScanService.scan("local", null, false, "test");
-        assertTrue(r.actions.stream().anyMatch(a -> a.startsWith("MARK_ORPHAN f/p")), r.actions.toString());
+        assertTrue(r.actions.stream().anyMatch(a -> a.startsWith(action)), r.actions.toString());
         assertTrue(j.jenkins.getQueue().getItems(p).isEmpty(), "withdrawn");
         assertEquals(PostSyncState.Status.CANCELLED, prop.postSync.status);
     }
