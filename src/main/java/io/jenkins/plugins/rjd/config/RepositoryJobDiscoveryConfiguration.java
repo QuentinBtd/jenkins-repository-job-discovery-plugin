@@ -28,6 +28,10 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
     static final Logger AUDIT = Logger.getLogger("io.jenkins.plugins.rjd.audit");
 
     private boolean enabled = true;
+    /** Post-sync builds running at once, across all jobs; volatile: read by the queue without the save lock. */
+    private volatile int maxConcurrentPostSyncBuilds = DEFAULT_MAX_CONCURRENT_POST_SYNC_BUILDS;
+
+    public static final int DEFAULT_MAX_CONCURRENT_POST_SYNC_BUILDS = 10;
     private DiscoveryDefaults defaults;
     private List<DiscoverySource> sources = List.of();
 
@@ -84,6 +88,22 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
         publish(() -> this.enabled = enabled);
     }
 
+    public int getMaxConcurrentPostSyncBuilds() {
+        return maxConcurrentPostSyncBuilds;
+    }
+
+    @DataBoundSetter
+    public void setMaxConcurrentPostSyncBuilds(int max) {
+        checkMaxConcurrent(max);
+        publish(() -> this.maxConcurrentPostSyncBuilds = max);
+    }
+
+    private static void checkMaxConcurrent(int max) {
+        if (max < 1) {
+            throw new IllegalArgumentException("maxConcurrentPostSyncBuilds: must be at least 1");
+        }
+    }
+
     public DiscoveryDefaults getDefaults() {
         return defaults;
     }
@@ -131,6 +151,17 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
     public boolean configure(StaplerRequest2 req, JSONObject json) throws FormException {
         JSONObject form = (JSONObject) normalize(json);
         boolean newEnabled = form.optBoolean("enabled", true);
+        Object max = form.opt("maxConcurrentPostSyncBuilds");
+        int newMax;
+        try { // strict: "1.9" or "abc" must not save another limit than the one typed
+            newMax = max == null
+                    ? DEFAULT_MAX_CONCURRENT_POST_SYNC_BUILDS
+                    : Integer.parseInt(max.toString().trim());
+            checkMaxConcurrent(newMax);
+        } catch (IllegalArgumentException e) { // NumberFormatException included
+            throw new FormException(
+                    "maxConcurrentPostSyncBuilds: must be a whole number of at least 1", "maxConcurrentPostSyncBuilds");
+        }
         DiscoveryDefaults newDefaults;
         List<DiscoverySource> newSources;
         // bind and validate a complete new configuration first; the live one is only replaced if it is valid
@@ -153,6 +184,7 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
         }
         publish(() -> {
             this.enabled = newEnabled;
+            this.maxConcurrentPostSyncBuilds = newMax;
             this.defaults = newDefaults;
             this.sources = newSources;
         });

@@ -4,6 +4,10 @@
     <f:entry field="enabled" title="Enable discovery and reconciliation">
       <f:checkbox default="true"/>
     </f:entry>
+    <f:entry field="maxConcurrentPostSyncBuilds" title="Maximum concurrent post-sync builds"
+             description="Post-sync builds running at once, across all jobs; further ones wait in the queue. A request merged with another trigger (e.g. a build step) is not held, so it can start above the limit.">
+      <f:number min="1" default="10" clazz="positive-number"/>
+    </f:entry>
     <f:entry>
       Also configurable as code under <code>unclassified.repositoryJobDiscovery</code>.
       Empty fields inherit from the defaults.

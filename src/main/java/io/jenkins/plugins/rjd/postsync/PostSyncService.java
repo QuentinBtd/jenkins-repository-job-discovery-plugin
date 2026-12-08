@@ -228,14 +228,13 @@ public final class PostSyncService {
                     attempt,
                     r.approved(),
                     r.retry() ? inputs : null)));
-            // separate queue items per approval and per retry: rejecting one at dispatch never cancels another
-            String queueKey = r.approved() == null ? null : r.approved().key();
+            // separate queue items per approval and per retry: rejecting one at dispatch never cancels another.
+            // An operator's request too: only keyed requests wait for the concurrency limit (ConcurrencyDispatcher)
+            String queueKey = r.approved() == null ? "manual" : r.approved().key();
             if (r.retry()) {
                 queueKey = queueKey + "|retry|" + inputs;
             }
-            if (queueKey != null) {
-                actions.add(new ApprovalAction(queueKey));
-            }
+            actions.add(new ApprovalAction(queueKey));
             if (!values.isEmpty()) {
                 actions.add(new ParametersAction(values));
             }
@@ -600,7 +599,13 @@ public final class PostSyncService {
     public static class Runs extends RunListener<WorkflowRun> {
         @Override
         public void onStarted(WorkflowRun run, TaskListener listener) {
+            ConcurrencyDispatcher.track(run); // causes attached, Pipeline not loaded yet: wherever its executor goes
             update(run);
+        }
+
+        @Override
+        public void onFinalized(WorkflowRun run) {
+            ConcurrencyDispatcher.finalized(run); // every end, a killed Pipeline's too
         }
 
         @Override

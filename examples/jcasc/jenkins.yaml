@@ -4,6 +4,7 @@
 unclassified:
   repositoryJobDiscovery:
     enabled: true
+    maxConcurrentPostSyncBuilds: 4
     defaults:
       configPath: ".jenkins/config.yaml"
       lightweight: true
