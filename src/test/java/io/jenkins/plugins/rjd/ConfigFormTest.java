@@ -462,7 +462,14 @@ class ConfigFormTest {
         sel.setIncludeForks(false);
         gh.setRepositories(sel);
         RepositoryJobDiscoveryConfiguration.get().setSources(List.of(gh));
-        j.submit(j.createWebClient().goTo("configure").getFormByName("config"));
+        HtmlForm form = j.createWebClient().goTo("configure").getFormByName("config");
+        assertEquals(
+                "Exclude",
+                form.getSelectByName("includeArchived")
+                        .getSelectedOptions()
+                        .get(0)
+                        .getText());
+        j.submit(form);
         RepositorySelection saved =
                 RepositoryJobDiscoveryConfiguration.get().getSource("gh").getRepositories();
         assertEquals(Boolean.FALSE, saved.getIncludeArchived());
