@@ -14,8 +14,8 @@
   <r:lines field="includes" title="Includes" value="${instance.includes}"
            description="EXPLICIT: exact identifiers. ANT: globs. REGEX: whole-identifier regexes. Empty in ALL."/>
   <r:lines field="excludes" title="Excludes" value="${instance.excludes}" description="Exclusions always win."/>
-  <r:choice field="includeArchived" title="Archived repositories" value="${instance.includeArchived}" options="true,false"
-            inherit="(provider default: included)" description="Only for providers that report it (see docs/providers.md)."/>
-  <r:choice field="includeForks" title="Forks" value="${instance.includeForks}" options="true,false"
-            inherit="(provider default: included)" description="Only for providers that report it (see docs/providers.md)."/>
+  <r:choice field="includeArchived" title="Archived repositories" value="${instance.includeArchived}" options="true,false" labels="Include,Exclude"
+            inherit="Provider default" description="Whether archived repositories get jobs. Excluding them applies their existing jobs' orphaned-job action. Supported by GitHub, GitLab and Gitea, which include them by default; Bitbucket Data Center always leaves them out."/>
+  <r:choice field="includeForks" title="Forks" value="${instance.includeForks}" options="true,false" labels="Include,Exclude"
+            inherit="Default (include)" description="Whether forked repositories get jobs. Excluding them applies their existing jobs' orphaned-job action. Supported by GitHub and Gitea only."/>
 </j:jelly>

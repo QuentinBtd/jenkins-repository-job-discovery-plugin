@@ -6,16 +6,18 @@
     <st:attribute name="title" use="required"/>
     <st:attribute name="value"/>
     <st:attribute name="options" use="required">comma-separated values</st:attribute>
+    <st:attribute name="labels">comma-separated display labels, one per option (default: the values)</st:attribute>
     <st:attribute name="inherit">label of the empty option, default "(inherit)"</st:attribute>
     <st:attribute name="description"/>
   </st:documentation>
   <j:set var="cur" value="${attrs.value == null ? '' : attrs.value.toString()}"/>
+  <j:set var="labels" value="${attrs.labels == null ? null : attrs.labels.split(',')}"/>
   <f:entry title="${attrs.title}" description="${attrs.description}">
     <div class="jenkins-select">
       <select name="${attrs.field}" class="jenkins-select__input">
         <option value="">${attrs.inherit ?: '(inherit)'}</option>
-        <j:forEach var="o" items="${attrs.options.split(',')}">
-          <option value="${o}" selected="${o == cur ? 'selected' : null}">${o}</option>
+        <j:forEach var="o" items="${attrs.options.split(',')}" indexVar="i">
+          <option value="${o}" selected="${o == cur ? 'selected' : null}">${labels == null ? o : labels[i]}</option>
         </j:forEach>
       </select>
     </div>
