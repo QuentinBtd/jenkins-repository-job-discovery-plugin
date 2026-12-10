@@ -16,6 +16,9 @@ Only credential **IDs** are stored or exported. Secrets are resolved by the Cred
 unclassified:
   repositoryJobDiscovery:
     enabled: true
+    maxConcurrentPostSyncBuilds: 10 # post-sync builds running at once, all jobs; others wait in the queue (≥1).
+                                    # A request merged with another trigger (a build step...) is not held.
+                                    # Nor are operator requests (retries apart) queued before upgrading.
     defaults: { ...layer... }       # global defaults
     sources:
       - name: internal-gerrit       # unique, stable: [A-Za-z0-9._-]{1,64}; part of job ownership identity
