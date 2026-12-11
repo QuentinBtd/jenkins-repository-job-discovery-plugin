@@ -20,8 +20,7 @@ public abstract class ProviderAdapter implements ExtensionPoint {
     /** Optional repository filters; a source using one its provider lacks is refused by {@link #validate}. */
     public enum Capability {
         ARCHIVED_FILTER,
-        FORK_FILTER,
-        HIDDEN_FILTER
+        FORK_FILTER
     }
 
     public abstract String type();
@@ -81,9 +80,6 @@ public abstract class ProviderAdapter implements ExtensionPoint {
         if (s.getRepositories().getIncludeForks() != null && !caps.contains(Capability.FORK_FILTER)) {
             errors.add("repositories.includeForks is not supported by provider " + type());
         }
-        if (s.getRepositories().getIncludeHidden() != null && !caps.contains(Capability.HIDDEN_FILTER)) {
-            errors.add("repositories.includeHidden is not supported by provider " + type());
-        }
         errors.addAll(scopeErrors(s));
         // e.g. credentials for Bitbucket Cloud or a plain-HTTP API: every scan would refuse them
         String refused = s.getCredentialsId() == null ? null : refusesCredentials(s.getUrl());
@@ -91,6 +87,28 @@ public abstract class ProviderAdapter implements ExtensionPoint {
             errors.add(refused);
         }
         return errors;
+    }
+
+    /**
+     * What the status of a direct lookup says about that one repository, when it is neither found (200), missing
+     * (404) nor a rate limit: reported for it, the listing incomplete, and the others still looked up. One wording
+     * and one rule for every provider.
+     */
+    static String lookupProblem(String provider, int status) {
+        if (status / 100 == 3) {
+            // renamed, or a gateway (e.g. a sign-in page): never followed
+            return provider + " redirected the lookup (HTTP " + status + ")";
+        }
+        if (status == 401 || status == 403) {
+            return "not readable with the discovery credentials (HTTP " + status + ")";
+        }
+        if (status == 414) {
+            return "the lookup URL is too long for the server (HTTP 414)"; // e.g. an overlong name
+        }
+        if (status == 451) {
+            return "unavailable for legal reasons (HTTP 451)";
+        }
+        return provider + " answered the lookup with HTTP " + status; // e.g. a 5xx for this repository
     }
 
     public static ProviderAdapter forType(String type) {

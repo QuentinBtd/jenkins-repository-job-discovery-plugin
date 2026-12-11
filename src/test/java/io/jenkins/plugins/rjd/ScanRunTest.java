@@ -175,7 +175,14 @@ class ScanRunTest extends LocalSourceTestBase {
         scan();
         long before = RepositoryJobDiscoveryConfiguration.get().getGeneration();
         RepositoryJobDiscoveryConfiguration.get().setEnabled(true);
-        assertNotEquals(before, RepositoryJobDiscoveryConfiguration.get().getGeneration(), "any save bumps it");
+        assertEquals(before, RepositoryJobDiscoveryConfiguration.get().getGeneration(), "saved unchanged: no change");
+        // as after a restart: loaded from disk, then saved unchanged
+        var reloaded = new RepositoryJobDiscoveryConfiguration();
+        before = reloaded.getGeneration();
+        reloaded.save();
+        assertEquals(before, reloaded.getGeneration(), "loaded, saved unchanged: no change");
+        RepositoryJobDiscoveryConfiguration.get().setMaxConcurrentPostSyncBuilds(3);
+        assertNotEquals(before, RepositoryJobDiscoveryConfiguration.get().getGeneration(), "any change bumps it");
         Plan plan = new Plan();
         plan.actions.add(
                 new PlanAction(PlanAction.Type.DELETE_ORPHAN, "f/p", "app", "test", null, null, List.of(), null));

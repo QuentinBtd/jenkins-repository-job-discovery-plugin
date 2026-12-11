@@ -219,6 +219,9 @@ class BitbucketProviderAdapterTest {
             routes.put(
                     "/rest/api/1.0/projects/CUT/repos?limit=100&start=0",
                     page(repo("a")).replace("\"isLastPage\":true", "\"isLastPage\":false"));
+            routes.put(
+                    "/rest/api/1.0/projects/NOLAST/repos?limit=100&start=0",
+                    page(repo("a")).replace("\"isLastPage\":true,", ""));
             routes.put("/rest/api/1.0/projects/DENIED/repos?limit=100&start=0", "403");
             // an older server without the archived flag: the filter cannot be applied
             routes.put(
@@ -486,6 +489,14 @@ class BitbucketProviderAdapterTest {
             assertFalse(en.complete());
             assertTrue(
                     en.errors().get(0).contains("does not advance"), en.errors().toString());
+            // without "isLastPage" at all: a truncated answer is never taken for the last page
+            nope.setOrganization("NOLAST");
+            en = new BitbucketProviderAdapter()
+                    .enumerate(nope, RepositoryMatcher.of(nope.getRepositories(), false), TaskListener.NULL);
+            assertFalse(en.complete());
+            assertTrue(
+                    en.errors().get(0).contains("has no isLastPage"),
+                    en.errors().toString());
             nope.setOrganization("SLUG");
             en = new BitbucketProviderAdapter()
                     .enumerate(nope, RepositoryMatcher.of(nope.getRepositories(), false), TaskListener.NULL);

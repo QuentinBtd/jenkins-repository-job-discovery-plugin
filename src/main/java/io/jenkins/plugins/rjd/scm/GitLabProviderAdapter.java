@@ -128,15 +128,6 @@ public class GitLabProviderAdapter extends ProviderAdapter {
                                 // never quoted: the body is not GitLab's
                                 problems.add(target + ": GitLab did not answer with a project");
                             }
-                        } else if (res.status() / 100 == 3) {
-                            // moved, or a gateway (e.g. a sign-in page): never followed; reported for this project,
-                            // the listing incomplete, and the others still looked up
-                            problems.add(target + ": GitLab redirected the lookup (HTTP " + res.status() + ")");
-                        } else if (res.status() == 401 || res.status() == 403) {
-                            // e.g. an access gateway's rule for this project: the others are still looked up
-                            // (401: e.g. the token resolved for this project's path expired)
-                            problems.add(target + ": not readable with the discovery credentials (HTTP " + res.status()
-                                    + ")");
                         } else if (res.status() == 404) {
                             notFound.add(target);
                         } else if (res.status() == 429) {
@@ -144,9 +135,8 @@ public class GitLabProviderAdapter extends ProviderAdapter {
                             limited.add(auth);
                             problems.add(target + ": GitLab rate-limited the lookup (HTTP 429)");
                         } else {
-                            // this project's answer (e.g. 400, 410, 414 or 451 from a gateway, or a 5xx): reported for
-                            // it, the others still looked up
-                            problems.add(target + ": GitLab answered the lookup with HTTP " + res.status());
+                            // e.g. a 401 when the token resolved for this project's path expired
+                            problems.add(target + ": " + lookupProblem("GitLab", res.status()));
                         }
                     }
                 } else {

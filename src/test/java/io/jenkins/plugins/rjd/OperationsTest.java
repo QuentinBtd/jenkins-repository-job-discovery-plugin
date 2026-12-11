@@ -484,4 +484,22 @@ class OperationsTest {
                 .getContentAsString();
         assertFalse(page.contains("s3cr3t"));
     }
+
+    /** The managed jobs table is filtered by name: the way to a job beyond the rows one page shows. */
+    @Test
+    void managedJobsAreFilteredByName() throws Exception {
+        manifest(
+                ONE_JOB + "  - path: a/f\n    pipelines:\n      - name: p\n        scriptPath: Jenkinsfile\n",
+                Map.of("Jenkinsfile", "echo 'x'"));
+        source(null);
+        ScanService.scan("local", null, false, "test");
+        var web = j.createWebClient();
+        String both = web.goTo("manage/repository-job-discovery/?q=F/P").asNormalizedText();
+        assertTrue(both.contains("a/f/p"), both);
+        // the job named exactly so comes first, before the names that only contain it
+        assertTrue(both.indexOf("f/p") < both.indexOf("a/f/p"), both);
+        String none = web.goTo("manage/repository-job-discovery/?q=other").asNormalizedText();
+        assertFalse(none.contains("f/p"), none);
+        assertTrue(none.contains("No managed job matches this filter."), none);
+    }
 }

@@ -122,12 +122,16 @@ public class DiscoveryManagementLink extends ManagementLink {
     }
 
     public String availability(DiscoverySource s) {
-        String a = ProviderRegistry.availability(s.getType());
-        if (a != null) {
-            return a;
+        try {
+            String a = ProviderRegistry.availability(s.getType());
+            if (a != null) {
+                return a;
+            }
+            List<String> problems = ProviderAdapter.forType(s.getType()).validate(s);
+            return problems.isEmpty() ? null : String.join("; ", problems);
+        } catch (LinkageError e) {
+            return "the provider plugin does not match this version: " + e; // the page still shows every source
         }
-        List<String> problems = ProviderAdapter.forType(s.getType()).validate(s);
-        return problems.isEmpty() ? null : String.join("; ", problems);
     }
 
     public String providerName(DiscoverySource s) {
@@ -153,8 +157,10 @@ public class DiscoveryManagementLink extends ManagementLink {
         if (r == null) {
             return new String[] {"Never scanned", "neutral"};
         }
-        String label = r.outcome.charAt(0) + r.outcome.substring(1).toLowerCase(java.util.Locale.ROOT);
-        return switch (r.outcome) {
+        // null: a record saved by a version whose scan could end without an outcome
+        String outcome = r.outcome == null ? "FAILURE" : r.outcome;
+        String label = outcome.charAt(0) + outcome.substring(1).toLowerCase(java.util.Locale.ROOT);
+        return switch (outcome) {
             case "SUCCESS" -> new String[] {label, "ok"};
             case "PARTIAL" -> new String[] {label, "warning"};
             default -> new String[] {label, "error"};
@@ -205,15 +211,39 @@ public class DiscoveryManagementLink extends ManagementLink {
         }
     }
 
+    /** Managed-job rows one page renders; the name filter reaches the others. */
+    public static final int JOBS_SHOWN = 500;
+
+    public int getJobsShown() {
+        return JOBS_SHOWN;
+    }
+
+    /** The page's {@code q} parameter: only jobs whose full name contains it (any case) are listed. */
+    public String getJobFilter() {
+        org.kohsuke.stapler.StaplerRequest2 req = org.kohsuke.stapler.Stapler.getCurrentRequest2();
+        String q = req == null ? null : req.getParameter("q");
+        return q == null ? "" : q.trim();
+    }
+
     public List<WorkflowJob> getManagedJobs() {
+        String filter = getJobFilter().toLowerCase(java.util.Locale.ROOT);
         List<WorkflowJob> out = new ArrayList<>();
         for (WorkflowJob j : Jenkins.get().allItems(WorkflowJob.class)) {
-            if (ManagedJobProperty.owned(j) != null) { // as the planner and the build button see it
+            if (j.getFullName().toLowerCase(java.util.Locale.ROOT).contains(filter)
+                    && ManagedJobProperty.owned(j) != null) { // as the planner and the build button see it
                 out.add(j);
             }
         }
-        out.sort(java.util.Comparator.comparing(Item::getFullName));
+        // the job named exactly so first: never beyond the rows shown, behind the jobs whose name contains its own
+        out.sort(java.util.Comparator.comparing(
+                        (WorkflowJob j) -> !j.getFullName().equalsIgnoreCase(filter))
+                .thenComparing(Item::getFullName));
         return out;
+    }
+
+    /** The first {@link #JOBS_SHOWN} of them: thousands of rows, each with its forms, make the page slow. */
+    public List<WorkflowJob> shown(List<WorkflowJob> jobs) {
+        return jobs.subList(0, Math.min(jobs.size(), JOBS_SHOWN));
     }
 
     public ManagedJobProperty prop(WorkflowJob j) {

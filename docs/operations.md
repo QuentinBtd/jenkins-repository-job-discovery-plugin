@@ -73,7 +73,7 @@ Without a stable ID or an explicit migration, two different item paths are never
 | Live job definition drifted to another remote, branch, credentials or script path, or uses checkout options that can change the revision (pre-build merge, build chooser, custom refspec) | automatic post-sync builds suppressed until the drift is resolved |
 | Same folder path declared twice in a manifest (any case) | manifest rejected; nothing changes for that repository |
 | Two `git` remotes with the same repository identifier | configuration error; the source is not applied |
-| Configuration saved or source disabled while a scan runs | that scan applies nothing further |
+| Configuration changed or source disabled while a scan runs (saving it unchanged does not count) | that scan applies nothing further |
 | Saving a job fails | its fingerprints and disabled flag are rolled back and its build skipped; the next scan retries |
 | Job or folder copied with "Copy from" | the copy starts unmanaged (ownership cleared, children included) |
 | Job definition, owner, destination or source trust (any branch the approval relied on) changed while an automatic build waits in the queue | the build is cancelled at dispatch and recorded as `SUPPRESSED`; it is replayed once the policy allows it again |

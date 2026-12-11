@@ -121,7 +121,8 @@ public class GitHubProviderAdapter extends ProviderAdapter {
                         try {
                             res = rest.get("/repos/" + RestClient.encode(org) + "/" + RestClient.encode(name));
                         } catch (RestClient.TooLarge | RestClient.Stalled e) {
-                            // this repository's answer only: the others are still looked up
+                            // this repository's answer only: the others are still looked up (a connection failure
+                            // is the host's, for every lookup: it ends them below)
                             unavailable.add(target + ": " + failure(e));
                             continue;
                         }
@@ -150,17 +151,18 @@ public class GitHubProviderAdapter extends ProviderAdapter {
                             if (!out.containsKey(target) && !excluded.contains(target)) {
                                 notFound.add(target); // e.g. answered under another owner
                             }
-                        } else if (res.status() == 451) {
-                            // this repository only (blocked for legal reasons): the others are still looked up
-                            unavailable.add(target + ": unavailable for legal reasons (HTTP 451)");
-                        } else if (res.status() == 403 && !rateLimited(res)) {
-                            // this repository's permission, not a rate limit: the others are still looked up
-                            unavailable.add(target + ": not readable with the discovery credentials (HTTP 403)");
                         } else if (res.status() == 404 || res.status() == 301) {
                             notFound.add(target); // missing or unreadable, or renamed or transferred
-                        } else {
-                            // e.g. rate limiting or an outage: applies to every lookup, so stop here
+                        } else if (res.status() == 401
+                                || res.status() == 429
+                                || res.status() == 503
+                                        && !res.header("Retry-After").isEmpty()
+                                || res.status() == 403 && rateLimited(res)) {
+                            // the one token refused, rate limited, or asked to wait: applies to every lookup, so stop
+                            // here
                             throw new IOException("HTTP " + res.status() + " looking up " + target);
+                        } else {
+                            unavailable.add(target + ": " + lookupProblem("GitHub", res.status()));
                         }
                     }
                 } else {
@@ -194,8 +196,11 @@ public class GitHubProviderAdapter extends ProviderAdapter {
                                     unavailable.add(failure(e));
                                 }
                             }
-                            if (!res.nextLink()) {
-                                break; // the next page is numbered here, never taken from the link
+                            // the next page is numbered here, never taken from the link; a full page without one (a
+                            // proxy may drop the header) is followed by one more request, never taken for the last
+                            // shortcut: exactly MAX_PAGES full pages without a link are reported as too many pages
+                            if (!res.nextLink() && repos.size() < 100) {
+                                break;
                             }
                         }
                     }

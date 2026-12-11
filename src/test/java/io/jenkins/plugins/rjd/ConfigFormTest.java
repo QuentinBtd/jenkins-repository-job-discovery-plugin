@@ -45,8 +45,14 @@ class ConfigFormTest {
         assertEquals(4, RepositoryJobDiscoveryConfiguration.get().getMaxConcurrentPostSyncBuilds(), "as code");
         String before = export();
         assertTrue(before.contains("maxConcurrentPostSyncBuilds: 4"), before);
+        long generation = RepositoryJobDiscoveryConfiguration.get().getGeneration();
         j.configRoundtrip();
         assertEquals(before, export());
+        load();
+        assertEquals(
+                generation,
+                RepositoryJobDiscoveryConfiguration.get().getGeneration(),
+                "neither a form save nor a reload as code is a change: running scans go on");
         assertEquals(4, RepositoryJobDiscoveryConfiguration.get().getMaxConcurrentPostSyncBuilds(), "kept by the form");
         DiscoverySource legacy = RepositoryJobDiscoveryConfiguration.get().getSource("legacy-gerrit");
         assertNull(legacy.getScan().getParallelism(), "blank stays inherited");

@@ -557,10 +557,10 @@ class GitLabProviderAdapterTest {
                             "acme/a-broken: GitLab answered the lookup with HTTP 500",
                             "acme/a-expired: not readable with the discovery credentials (HTTP 401)",
                             "acme/a-timeout: GitLab answered the lookup with HTTP 408",
-                            "acme/blocked: GitLab answered the lookup with HTTP 451",
+                            "acme/blocked: unavailable for legal reasons (HTTP 451)",
                             "acme/denied: not readable with the discovery credentials (HTTP 403)",
                             "acme/gone410: GitLab answered the lookup with HTTP 410",
-                            "acme/long: GitLab answered the lookup with HTTP 414",
+                            "acme/long: the lookup URL is too long for the server (HTTP 414)",
                             "acme/gone: selected but not found in the source, or not readable with its discovery"
                                     + " credentials",
                             "acme/mine: selected but not found in the source, or not readable with its discovery"
@@ -574,6 +574,17 @@ class GitLabProviderAdapterTest {
                     .enumerate(shift, RepositoryMatcher.of(shift.getRepositories(), true), TaskListener.NULL);
             assertEquals(Set.of(), en.repositories().keySet(), en.errors().toString());
             assertEquals(Set.of("shift/x"), en.excluded());
+            // the group in another spelling than its full path ("Bare"): its projects are out of scope, so the
+            // listing fails, never complete and empty (which would make every job of the group an orphan)
+            DiscoverySource spelled = source(url);
+            spelled.setGroup("Bare");
+            ROUTES.put("/api/v4/groups/Bare/projects", "[" + project(301, "bare/p", false) + "]");
+            en = new GitLabProviderAdapter()
+                    .enumerate(spelled, RepositoryMatcher.of(spelled.getRepositories(), true), TaskListener.NULL);
+            assertFalse(en.complete());
+            assertTrue(
+                    en.errors().toString().contains("group must be the group's full path"),
+                    en.errors().toString());
             // a full first page without pagination headers: the next page is still read
             DiscoverySource bare = source(url);
             bare.setGroup("bare");
