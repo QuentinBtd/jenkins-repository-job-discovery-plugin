@@ -61,7 +61,9 @@ class ListingTimeoutTest {
         cfg.setSources(List.of(s));
         long requestedAt = cfg.getGeneration();
         assertTrue(ScanService.tryReserve("team"));
-        cfg.setSources(List.of(new DiscoverySource("team", "git"))); // same name, replaced before the scan starts
+        DiscoverySource replacement = new DiscoverySource("team", "git");
+        replacement.setConfigBranch("other"); // same name, changed before the scan starts
+        cfg.setSources(List.of(replacement));
         assertNull(ScanService.scan("team", null, false, "test", requestedAt), "not run with the replacement");
         assertTrue(!ScanService.isRunning("team"), "reservation released");
         // The skip is the latest activity, with its reason; the source's health is untouched
@@ -261,7 +263,7 @@ class ListingTimeoutTest {
         });
         t.start();
         Hold2.STARTED.await();
-        cfg.setSources(List.of(s)); // e.g. the orphan policy changed meanwhile
+        cfg.setMaxConcurrentPostSyncBuilds(cfg.getMaxConcurrentPostSyncBuilds() + 1); // any change meanwhile
         Hold2.RELEASE.countDown();
         t.join(10_000);
         assertEquals("STALE", r[0].outcome, r[0].errors.toString());
@@ -307,7 +309,7 @@ class ListingTimeoutTest {
         });
         t.start();
         Hold3.STARTED.await();
-        cfg.setSources(List.of(s)); // e.g. the repository selection changed meanwhile
+        cfg.setMaxConcurrentPostSyncBuilds(cfg.getMaxConcurrentPostSyncBuilds() + 1); // any change meanwhile
         Hold3.RELEASE.countDown();
         t.join(10_000);
         assertEquals("STALE", r[0].outcome, r[0].errors.toString());
@@ -442,6 +444,44 @@ class ListingTimeoutTest {
         cmd.addAll(List.of(args));
         Process p = new ProcessBuilder(cmd).directory(dir.toFile()).inheritIO().start();
         assertTrue(p.waitFor() == 0, String.join(" ", cmd));
+    }
+
+    /** An Error on the scan thread is a recorded, logged failure: the status page still renders. */
+    @Test
+    void scanEndedByAnErrorIsAFailureTheStatusPageShows(JenkinsRule j) throws Exception {
+        RepositoryJobDiscoveryConfiguration.get().setSources(List.of(new DiscoverySource("broken", "linkage")));
+        Linkage.broken = true;
+        try {
+            ScanRecord r = ScanService.scan("broken", null, false, "test");
+            assertEquals("FAILURE", r.outcome);
+            assertTrue(r.errors.get(0).contains("NoSuchMethodError"), r.errors.toString());
+            assertTrue(!ScanService.isRunning("broken"), "the source worker was released");
+            // while the provider is still broken: the page validates the source with it
+            String page =
+                    j.createWebClient().goTo("manage/repository-job-discovery/").asNormalizedText();
+            assertTrue(page.contains("Unavailable"), page);
+            assertTrue(page.contains("internal error: java.lang.NoSuchMethodError"), page);
+        } finally {
+            Linkage.broken = false;
+        }
+    }
+
+    @TestExtension("scanEndedByAnErrorIsAFailureTheStatusPageShows")
+    public static class Linkage extends Stall {
+        static volatile boolean broken;
+
+        @Override
+        public String type() {
+            return "linkage";
+        }
+
+        @Override
+        public boolean caseSensitive() { // read on the scan thread itself
+            if (broken) {
+                throw new NoSuchMethodError("optional plugin mismatch");
+            }
+            return true;
+        }
     }
 
     @TestExtension("stalledListingTimesOutAndDoesNotPileUp")

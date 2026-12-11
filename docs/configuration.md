@@ -31,7 +31,7 @@ unclassified:
         checkoutCredentialsId: gerrit-ssh   # bound into generated jobs (defaults to credentialsId)
         checkoutUrlTemplate: "ssh://jenkins@gerrit.example.com:29418/^${repository}"
         remotes: [{repository: tools/ci, remote: https://git.example.com/tools/ci.git}]   # type git only
-        repositories: { mode, includes, excludes, includeArchived, includeForks, includeHidden }
+        repositories: { mode, includes, excludes, includeArchived, includeForks }
         ...layer...                 # any default below may be overridden per source
 ```
 

@@ -208,29 +208,13 @@ public class GiteaProviderAdapter extends ProviderAdapter {
                         } else if (missingScope(res, "read:repository")) {
                             // the same answer for every repository: reported once
                             throw new IOException("the discovery token lacks Gitea's read:repository scope");
-                        } else if (res.status() == 403) {
-                            // e.g. a token limited to public repositories: the others are still looked up
-                            problems.add(target + ": not readable with the discovery credentials (HTTP 403)");
                         } else if (res.status() == 404) {
                             notFound.add(target); // missing or unreadable
-                        } else if (res.status() / 100 == 3) {
-                            // renamed, or a gateway (e.g. to https:// or a sign-in page): never followed, reported
-                            // for this repository, and the others still looked up
-                            problems.add(target + ": Gitea redirected the lookup (HTTP " + res.status() + ")");
-                        } else if (res.status() == 414) {
-                            // e.g. an overlong name: this repository only
-                            problems.add(target + ": the lookup URL is too long for the server (HTTP 414)");
-                        } else if (res.status() == 451) {
-                            problems.add(target + ": unavailable for legal reasons (HTTP 451)");
-                        } else if (res.status() / 100 == 5) {
-                            // e.g. one broken repository: reported for it, the others still looked up
-                            problems.add(target + ": Gitea failed to answer the lookup (HTTP " + res.status() + ")");
                         } else if (res.status() == 429) {
                             // rate limited: applies to every lookup, so stop here
                             throw new IOException("HTTP 429 looking up " + target);
                         } else {
-                            // e.g. a gateway's answer for this repository: reported for it, the others still looked up
-                            problems.add(target + ": Gitea answered the lookup with HTTP " + res.status());
+                            problems.add(target + ": " + lookupProblem("Gitea", res.status()));
                         }
                     }
                 } else {
@@ -261,7 +245,10 @@ public class GiteaProviderAdapter extends ProviderAdapter {
     /**
      * Each repository of an organization, else of a user. Pages are numbered here: the server's next-page link only
      * says whether there is one (a page can be empty when its repositories are hidden from the account, with more
-     * after it).
+     * after it). Without a link (a proxy may drop the header) the listing still goes on after any page that is not
+     * empty: the server's page size may be below the 50 asked for.
+     * shortcut: with the link dropped, an empty page of hidden repositories before the end stops the listing, and a
+     * listing of exactly MAX_PAGES pages is reported too large; probe further pages if that shows up
      */
     static void repositories(
             RestClient api,
@@ -302,11 +289,12 @@ public class GiteaProviderAdapter extends ProviderAdapter {
                 if (res.status() != 200) {
                     throw new IOException("HTTP " + res.status() + " listing the repositories of " + owner);
                 }
-                for (Object o : JSONArray.fromObject(res.body())) {
+                JSONArray records = JSONArray.fromObject(res.body());
+                for (Object o : records) {
                     // an entry that is no object is a record without its name: reported as such, never a stop
                     each.accept(o instanceof JSONObject r ? r : new JSONObject());
                 }
-                if (!res.nextLink()) {
+                if (!res.nextLink() && records.isEmpty()) {
                     return;
                 }
             }

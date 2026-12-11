@@ -35,6 +35,8 @@ class GitHubProviderAdapterTest {
     private final List<String> tokens = new CopyOnWriteArrayList<>();
     private HttpServer http;
     private String api;
+    /** A proxy that strips the Link header. */
+    private volatile boolean dropLinks;
 
     @BeforeEach
     void fakeGitHub() throws Exception {
@@ -51,7 +53,9 @@ class GitHubProviderAdapterTest {
             String body = query.contains("page=") && !"1".equals(page)
                     ? routes.getOrDefault(path + "#" + page, "[]")
                     : routes.get(path);
-            if (query.contains("page=") && routes.containsKey(path + "#" + (Integer.parseInt(page) + 1))) {
+            if (!dropLinks
+                    && query.contains("page=")
+                    && routes.containsKey(path + "#" + (Integer.parseInt(page) + 1))) {
                 ex.getResponseHeaders().add("Link", "<https://elsewhere.invalid" + path + "?page=9>; rel=\"next\"");
             }
             if ("STALL".equals(body)) {
@@ -74,6 +78,9 @@ class GitHubProviderAdapterTest {
                     ? body
                     : body != null && body.length() > 4 ? body.substring(4) : "{\"message\":\"failed\"}";
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            if (status == 503) {
+                ex.getResponseHeaders().add("Retry-After", "60"); // an outage asking clients to wait
+            }
             ex.getResponseHeaders().add("Content-Type", "application/json");
             ex.sendResponseHeaders(status, bytes.length);
             ex.getResponseBody().write(bytes);
@@ -160,6 +167,21 @@ class GitHubProviderAdapterTest {
                 ((GitSCMSource) en.repositories().get("acme/tools")).getRemote());
         // seen but filtered out: their jobs follow the orphan policy
         assertEquals(Set.of("acme/old", "acme/copy"), en.excluded());
+    }
+
+    /** A full page without a next-page link (a proxy dropped it) is not taken for the last one. */
+    @Test
+    void fullPageWithoutLinkIsFollowedByTheNext(JenkinsRule j) throws Exception {
+        dropLinks = true;
+        routes.put(
+                "/orgs/acme/repos",
+                java.util.stream.IntStream.range(0, 100)
+                        .mapToObj(i -> repo("r" + i, false, false))
+                        .collect(java.util.stream.Collectors.joining(",", "[", "]")));
+        Enumeration en = enumerate(source(SelectionMode.ALL, List.of()));
+        assertTrue(en.complete(), en.errors().toString());
+        assertEquals(101, en.repositories().size(), "page 2 was read: " + queries);
+        assertTrue(en.repositories().containsKey("acme/second"));
     }
 
     /** Exact targets are looked up one by one, case-insensitively, without listing the organization. */
@@ -440,6 +462,18 @@ class GitHubProviderAdapterTest {
         en = enumerate(source(SelectionMode.EXPLICIT, List.of("acme/a-limited", "acme/tools")));
         assertFalse(en.complete());
         assertFalse(requests.contains("/repos/acme/tools"), requests.toString());
+        // an outage asking to wait (503 with Retry-After): no further request either
+        routes.put("/repos/acme/a-down", "503");
+        requests.clear();
+        en = enumerate(source(SelectionMode.EXPLICIT, List.of("acme/a-down", "acme/tools")));
+        assertFalse(en.complete());
+        assertFalse(requests.contains("/repos/acme/tools"), requests.toString());
+        // a refused token (401) is refused for every lookup: no further request either
+        routes.put("/repos/acme/a-expired", "401");
+        requests.clear();
+        en = enumerate(source(SelectionMode.EXPLICIT, List.of("acme/a-expired", "acme/tools")));
+        assertFalse(en.complete());
+        assertFalse(requests.contains("/repos/acme/tools"), requests.toString());
         // a repository the token may not read (403), and a missing one: both named, the next still looked up
         routes.put("/repos/acme/b-denied", "403");
         en = enumerate(source(SelectionMode.EXPLICIT, List.of("acme/a-gone", "acme/b-denied", "acme/tools")));
@@ -450,12 +484,16 @@ class GitHubProviderAdapterTest {
                         "acme/a-gone: selected but not found in the source, or not readable with its discovery"
                                 + " credentials"),
                 en.errors());
-        // a later failure stops the lookups, but the earlier diagnosis is kept
-        en = enumerate(source(SelectionMode.EXPLICIT, List.of("acme/a-blocked", "acme/tools", "acme/zzz")));
+        // one repository's server error is its own too, as for the other providers: the next is still looked up
+        routes.put("/repos/acme/m-broken", "500");
+        en = enumerate(source(SelectionMode.EXPLICIT, List.of("acme/a-blocked", "acme/m-broken", "acme/tools")));
         assertEquals(
                 Set.of("acme/tools"), en.repositories().keySet(), en.errors().toString());
-        assertEquals(2, en.errors().size(), en.errors().toString());
-        assertTrue(en.errors().get(1).contains("HTTP 500"), en.errors().toString());
+        assertEquals(
+                List.of(
+                        "acme/a-blocked: unavailable for legal reasons (HTTP 451)",
+                        "acme/m-broken: GitHub answered the lookup with HTTP 500"),
+                en.errors());
     }
 
     /** A user's own private repositories are only listed through the authenticated user. */

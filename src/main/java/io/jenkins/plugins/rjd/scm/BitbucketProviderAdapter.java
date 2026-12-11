@@ -162,26 +162,14 @@ public class BitbucketProviderAdapter extends ProviderAdapter {
                             if (!out.containsKey(target)) {
                                 notFound.add(target); // e.g. archived, or moved to another owner
                             }
-                        } else if ((res.status() == 401 && !cloud) || res.status() == 403) {
-                            // Data Center answers 401 for one repository the account may not read, a gateway may
-                            // answer 403: reported for it, the listing incomplete, and the others still looked up
-                            denied.add(target + ": not readable with the discovery credentials (HTTP " + res.status()
-                                    + ")");
-                        } else if (res.status() / 100 == 3) {
-                            // e.g. a gateway's sign-in page: never followed, reported for this repository, the others
-                            // still looked up
-                            denied.add(target + ": Bitbucket redirected the lookup (HTTP " + res.status() + ")");
-                        } else if (res.status() == 414) {
-                            // e.g. an overlong name: this repository only
-                            denied.add(target + ": the lookup URL is too long for the server (HTTP 414)");
                         } else if (res.status() == 404) {
                             notFound.add(target);
                         } else if (res.status() == 429) {
                             // rate limited: applies to every lookup, so stop here
                             throw new IOException("HTTP 429 looking up " + target);
                         } else {
-                            // e.g. a 5xx for this repository: reported for it, the others still looked up
-                            denied.add(target + ": Bitbucket answered the lookup with HTTP " + res.status());
+                            // e.g. Data Center's 401 for one repository the account may not read
+                            denied.add(target + ": " + lookupProblem("Bitbucket", res.status()));
                         }
                     }
                 } else {

@@ -157,15 +157,21 @@
 
       <h2 class="rjd-section">Managed jobs</h2>
       <j:set var="managedJobs" value="${it.managedJobs}"/><!-- one walk of the job inventory per render -->
+      <j:set var="jobFilter" value="${it.jobFilter}"/>
+      <j:if test="${!managedJobs.isEmpty() or !jobFilter.isEmpty()}">
+        <form method="get" class="rjd-repo" style="margin: 0 0 0.75rem">
+          <input name="q" value="${jobFilter}" placeholder="Filter by job name" class="jenkins-input" aria-label="Filter managed jobs by name"/>
+          <button class="jenkins-button">Filter</button></form>
+      </j:if>
       <j:choose>
         <j:when test="${managedJobs.isEmpty()}">
-          <p class="rjd-muted">No managed jobs yet.</p>
+          <p class="rjd-muted">${jobFilter.isEmpty() ? 'No managed jobs yet.' : 'No managed job matches this filter.'}</p>
         </j:when>
         <j:otherwise>
           <table class="jenkins-table jenkins-table--small rjd-jobs">
             <thead><tr><th>Job</th><th>Source / repository</th><th>Branch</th><th>Revision</th><th>State</th><th>Post-sync</th><th></th></tr></thead>
             <tbody>
-              <j:forEach var="j" items="${managedJobs}">
+              <j:forEach var="j" items="${it.shown(managedJobs)}">
                 <j:set var="p" value="${it.prop(j)}"/>
                 <tr>
                   <td><a href="${rootURL}/${j.url}">${j.fullDisplayName}</a><div class="rjd-muted">${j.fullName}</div></td>
@@ -193,6 +199,7 @@
               </j:forEach>
             </tbody>
           </table>
+          <j:if test="${managedJobs.size() > it.jobsShown}"><p class="rjd-muted">displaying ${it.jobsShown} of ${managedJobs.size()}; filter by name to see the others</p></j:if>
         </j:otherwise>
       </j:choose>
     </l:main-panel>

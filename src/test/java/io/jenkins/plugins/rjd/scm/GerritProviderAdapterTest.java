@@ -106,4 +106,30 @@ class GerritProviderAdapterTest {
             http.stop(0);
         }
     }
+
+    /** A listing Gerrit fails to answer is incomplete, never complete and empty: no job is taken for an orphan. */
+    @Test
+    void failedListingIsIncomplete(JenkinsRule j) throws Exception {
+        com.sun.net.httpserver.HttpServer http =
+                com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        http.createContext("/", ex -> {
+            ex.sendResponseHeaders(500, -1);
+            ex.close();
+        });
+        http.start();
+        try {
+            DiscoverySource s = source("http://127.0.0.1:" + http.getAddress().getPort(), null);
+            Enumeration en = new GerritProviderAdapter()
+                    .enumerate(
+                            s,
+                            io.jenkins.plugins.rjd.config.RepositoryMatcher.of(s.getRepositories(), true),
+                            hudson.model.TaskListener.NULL);
+            org.junit.jupiter.api.Assertions.assertFalse(en.complete());
+            assertTrue(
+                    en.errors().get(0).startsWith("enumeration incomplete"),
+                    en.errors().toString());
+        } finally {
+            http.stop(0);
+        }
+    }
 }

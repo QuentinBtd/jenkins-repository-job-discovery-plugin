@@ -615,7 +615,7 @@ class JobLifecycleTest extends LocalSourceTestBase {
         Plan plan = plan(List.of(result("app", "f", "f/p")));
         var cfg = RepositoryJobDiscoveryConfiguration.get();
         long generation = cfg.getGeneration();
-        Thread saver = new Thread(() -> cfg.setEnabled(true));
+        Thread saver = new Thread(() -> cfg.setMaxConcurrentPostSyncBuilds(3)); // a change, not a plain re-save
         List<String> failures = new Applier("local").apply(plan, () -> {
             if (saver.getState() == Thread.State.NEW) {
                 saver.start();

@@ -39,27 +39,16 @@ public class ApprovedDefinitionDispatcher extends QueueTaskDispatcher {
         if (superseded(job.getProperty(ManagedJobProperty.class), item.getCauses())) {
             // normally cancelled when replaced; a controller stop between saving the replacement and cancelling
             // leaves it in the persisted queue, where it would run outdated parameters untracked
-            String why = "superseded by a newer post-sync request";
             long id = item.getId();
             jenkins.util.Timer.get().execute(() -> cancelIfSuperseded(job, id));
-            return new CauseOfBlockage() {
-                @Override
-                public String getShortDescription() {
-                    return "Repository Job Discovery: " + why;
-                }
-            };
+            return ConcurrencyDispatcher.blockage("superseded by a newer post-sync request");
         }
         Refusal refusal = refusal(job, item);
         if (refusal != null) {
             // called under the queue lock: record and cancel afterwards, outside it, after checking again
             long id = item.getId();
             jenkins.util.Timer.get().execute(() -> reject(job, id));
-            return new CauseOfBlockage() {
-                @Override
-                public String getShortDescription() {
-                    return "Repository Job Discovery: " + refusal.why();
-                }
-            };
+            return ConcurrencyDispatcher.blockage(refusal.why());
         }
         return null;
     }

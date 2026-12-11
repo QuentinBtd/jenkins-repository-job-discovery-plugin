@@ -178,11 +178,16 @@ public final class ScanService {
         } catch (InterruptedException e) {
             rec.outcome = "ABORTED";
             throw e;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
+            // a LinkageError too (e.g. a NoSuchMethodError from a mismatched optional plugin): the worker pool would
+            // swallow it unlogged. Any other Error (e.g. out of memory) is not handled here
             rec.outcome = "FAILURE";
             rec.addError("internal error: " + e);
             LOGGER.log(Level.WARNING, "scan of " + sourceName + " failed", redacted(e));
         } finally {
+            if (rec.outcome == null) {
+                rec.outcome = "FAILURE"; // an Error on its way out: a record without an outcome would break the page
+            }
             rec.finished = System.currentTimeMillis();
             try {
                 ScanHistory.add(rec); // still reserved: a later scan of this source cannot publish first
@@ -227,7 +232,7 @@ public final class ScanService {
         // one approved repository is looked up directly, not by listing the whole server
         Enumeration en;
         try {
-            en = list(es, adapter, only == null ? matcher : exactly(s, only, adapter), listener, rec::addError);
+            en = list(es, adapter, only == null ? matcher : exactly(only, adapter), listener, rec::addError);
         } catch (ListingBusyException e) {
             rec.outcome = "SKIPPED"; // shown as activity, never counted for the source's health
             rec.addError("not run: " + e.getMessage() + " (e.g. a filter preview); request it again");
@@ -702,14 +707,11 @@ public final class ScanService {
                         org.jenkinsci.plugins.gitclient.GitClient.CREDENTIALS_MATCHER));
     }
 
-    /** A matcher selecting just {@code repository}, with the source's other selection flags. */
-    private static RepositoryMatcher exactly(DiscoverySource s, String repository, ProviderAdapter adapter) {
-        io.jenkins.plugins.rjd.config.RepositorySelection all = s.getRepositories();
-        io.jenkins.plugins.rjd.config.RepositorySelection one = new io.jenkins.plugins.rjd.config.RepositorySelection(
-                io.jenkins.plugins.rjd.config.SelectionMode.EXPLICIT, List.of(repository), List.of());
-        one.setIncludeArchived(all.getIncludeArchived());
-        one.setIncludeForks(all.getIncludeForks());
-        one.setIncludeHidden(all.getIncludeHidden());
-        return RepositoryMatcher.of(one, adapter.caseSensitive());
+    /** A matcher selecting just {@code repository}; providers read the archived and fork filters from the source. */
+    private static RepositoryMatcher exactly(String repository, ProviderAdapter adapter) {
+        return RepositoryMatcher.of(
+                new io.jenkins.plugins.rjd.config.RepositorySelection(
+                        io.jenkins.plugins.rjd.config.SelectionMode.EXPLICIT, List.of(repository), List.of()),
+                adapter.caseSensitive());
     }
 }

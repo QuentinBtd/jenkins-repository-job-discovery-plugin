@@ -8,7 +8,7 @@ import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
 /**
- * Which repositories of a source are considered. Archived/fork/hidden filters are honoured only where the
+ * Which repositories of a source are considered. Archived/fork filters are honoured only where the
  * provider exposes that information; otherwise configuration validation reports them as unsupported.
  */
 public class RepositorySelection extends AbstractDescribableImpl<RepositorySelection> {
@@ -17,7 +17,6 @@ public class RepositorySelection extends AbstractDescribableImpl<RepositorySelec
     private List<String> excludes = List.of();
     private Boolean includeArchived;
     private Boolean includeForks;
-    private Boolean includeHidden;
 
     @DataBoundConstructor
     public RepositorySelection() {}
@@ -71,15 +70,6 @@ public class RepositorySelection extends AbstractDescribableImpl<RepositorySelec
     @DataBoundSetter
     public void setIncludeForks(Boolean includeForks) {
         this.includeForks = includeForks;
-    }
-
-    public Boolean getIncludeHidden() {
-        return includeHidden;
-    }
-
-    @DataBoundSetter
-    public void setIncludeHidden(Boolean includeHidden) {
-        this.includeHidden = includeHidden;
     }
 
     @Extension

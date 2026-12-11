@@ -69,7 +69,7 @@ public class ConcurrencyDispatcher extends QueueTaskDispatcher {
         return full(max) ? blockage("post-sync build limit reached (limit: " + max + ")") : null;
     }
 
-    private static CauseOfBlockage blockage(String why) {
+    static CauseOfBlockage blockage(String why) {
         return new CauseOfBlockage() {
             @Override
             public String getShortDescription() {

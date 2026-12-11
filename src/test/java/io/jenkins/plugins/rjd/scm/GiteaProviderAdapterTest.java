@@ -94,7 +94,10 @@ class GiteaProviderAdapterTest {
             String body = query.contains("page=") && !"1".equals(page)
                     ? routes.getOrDefault(path + "#" + page, "[]")
                     : routes.get(path);
-            if (query.contains("page=") && routes.containsKey(path + "#" + (Integer.parseInt(page) + 1))) {
+            // (a proxy drops the header for the "bare" organization)
+            if (query.contains("page=")
+                    && !path.contains("/orgs/bare/")
+                    && routes.containsKey(path + "#" + (Integer.parseInt(page) + 1))) {
                 // a proxied server may advertise another address: it must never be followed
                 ex.getResponseHeaders().add("Link", "<http://gitea.invalid" + path + "?page=9>; rel=\"next\"");
             }
@@ -152,6 +155,18 @@ class GiteaProviderAdapterTest {
             assertEquals(Set.of("acme/tools", "acme/second"), en.repositories().keySet(), en.errors() + " " + requests);
             assertTrue(en.complete(), en.errors().toString());
             assertEquals(Set.of("acme/old", "acme/copy"), en.excluded(), "archived or fork: seen, then filtered out");
+            // no next-page link (dropped on the way) and pages shorter than asked for: the next is still read
+            routes.put("/api/v1/orgs/bare/repos", "[" + repo("one", false).replace("acme", "bare") + "]");
+            routes.put("/api/v1/orgs/bare/repos#2", "[" + repo("two", false).replace("acme", "bare") + "]");
+            DiscoverySource bare = source(url);
+            bare.setOrganization("bare");
+            Enumeration unlinked =
+                    registered.enumerate(bare, RepositoryMatcher.of(bare.getRepositories(), false), TaskListener.NULL);
+            assertEquals(
+                    Set.of("bare/one", "bare/two"),
+                    unlinked.repositories().keySet(),
+                    unlinked.errors() + " " + requests);
+            assertTrue(unlinked.complete(), unlinked.errors().toString());
             // read with the git plugin over the clone URL, with the discovery credentials
             jenkins.plugins.git.GitSCMSource src =
                     (jenkins.plugins.git.GitSCMSource) en.repositories().get("acme/tools");

@@ -36,8 +36,9 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
     private List<DiscoverySource> sources = List.of();
 
     /**
-     * Changes on every configuration save; in-flight scans stop applying when it moved. Static and only
-     * increasing: a reloaded (new) configuration instance never reuses a number that caches already saw.
+     * Changes on every configuration save that changes something; in-flight scans stop applying when it moved.
+     * Static and only increasing: a reloaded (new) configuration instance never reuses a number that caches
+     * already saw.
      */
     private static final java.util.concurrent.atomic.AtomicLong GENERATION =
             new java.util.concurrent.atomic.AtomicLong();
@@ -63,15 +64,23 @@ public class RepositoryJobDiscoveryConfiguration extends GlobalConfiguration {
     public RepositoryJobDiscoveryConfiguration() {
         GENERATION.incrementAndGet();
         load();
+        saved = getConfigFile().getXStream().toXML(this); // the first save after a restart may be unchanged too
     }
 
     public long getGeneration() {
         return GENERATION.get();
     }
 
+    /** What the last save wrote: saving it again (an unrelated "Save" of the system page, a JCasC reload) is no change. */
+    private transient String saved;
+
     @Override
     public synchronized void save() {
-        GENERATION.incrementAndGet();
+        String xml = getConfigFile().getXStream().toXML(this);
+        if (!xml.equals(saved)) {
+            GENERATION.incrementAndGet();
+        }
+        saved = xml;
         super.save();
     }
 

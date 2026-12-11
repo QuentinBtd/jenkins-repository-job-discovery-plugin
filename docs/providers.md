@@ -1,6 +1,6 @@
 # Providers
 
-| Type | Plugin (optional) | Status | Enumeration | Targeted (`EXPLICIT`) | Lightweight reads | Archived / fork / hidden filters |
+| Type | Plugin (optional) | Status | Enumeration | Targeted (`EXPLICIT`) | Lightweight reads | Archived / fork filters |
 | --- | --- | --- | --- | --- | --- | --- |
 | `gerrit` | `gerrit-code-review` | **Supported** (first end-to-end provider) | `GerritSCMNavigator`, paginated REST | sources built per project, no listing | git plugin `SCMFileSystem` (controller-side cache fetch) | not exposed → reported unsupported |
 | `git` | `git` (required) | **Supported** | administrator-declared `remotes` (authoritative) | yes | git plugin `SCMFileSystem` | n/a |
