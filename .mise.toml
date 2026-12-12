@@ -1,5 +1,5 @@
 [tools]
-java = "temurin-21.0.12+8.0.LTS"
+java = "temurin-25.0.5.1+2.0.LTS"
 maven = "3.9.16"
 prek = "0.5.11"
 
