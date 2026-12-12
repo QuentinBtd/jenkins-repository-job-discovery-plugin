@@ -1,6 +1,6 @@
 # Development
 
-Toolchain via [mise](https://mise.jdx.dev): Java 21 (Temurin), Maven 3.9, prek. `mise install`.
+Toolchain via [mise](https://mise.jdx.dev): Java 25 (Temurin), Maven 3.9, prek. `mise install`.
 
 ```bash
 mvn -B -ntp clean verify     # compile, spotless/spotbugs, tests, target/repository-job-discovery.hpi
@@ -8,8 +8,8 @@ mvn hpi:run                  # local Jenkins
 prek install && prek run --all-files   # fast checks: YAML/JSON, schemas on examples, workflows, spotless
 ```
 
-The same `mvn -B -ntp clean verify` runs in GitHub Actions (`.github/workflows/ci.yml`) and in the repository-root
-`Jenkinsfile` (agent with JDK 21 + Maven). Version calculation does not depend on CI variables; fetch full
+The same `mvn -B -ntp clean verify` runs in GitHub Actions (`.github/workflows/ci.yml`); the repository-root
+`Jenkinsfile` calls `buildPlugin()` for ci.jenkins.io (Linux, JDK 25 and 21). Version calculation does not depend on CI variables; fetch full
 history for release-style versions.
 
 Baselines: Jenkins `2.555.3` (`jenkins.baseline=2.555`, BOM `bom-2.555.x`), plugin parent `6.2250.*`, Java 21.

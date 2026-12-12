@@ -34,5 +34,12 @@ gh release create "$VERSION" target/repository-job-discovery.hpi --target main -
 
 ## Jenkins hosting
 
-Publishing to the Jenkins update center is separate from CI. If onboarded to Jenkins-hosted CD, use the official `cd.yaml` workflow and
-ci.jenkins.io (`buildPlugin()` Jenkinsfile) instead of the local `Jenkinsfile`.
+Once the repository is hosted in `jenkinsci`, the **Release** workflow above is skipped there and the official
+`cd.yaml` workflow is the only publisher: it releases to the Jenkins update center after a successful ci.jenkins.io
+build (`buildPlugin()` Jenkinsfile). `cd.yaml` is skipped outside `jenkinsci`, so one commit never gets two releases.
+
+Hosted CD needs the [Jenkins CD setup](https://www.jenkins.io/doc/developer/publishing/releasing-cd/) (the transfer
+alone grants no upload credentials). Automatic releases need a merged pull request with a release-triggering label
+such as `bug` or `enhancement`; a manual run on a passing `main` publishes without one, so tick `validate_only` to
+preview. The transfer keeps the pre-hosting tags: make the first hosted release from a new
+commit on `main`, never from a commit the **Release** workflow already tagged.

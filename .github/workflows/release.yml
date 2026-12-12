@@ -6,7 +6,8 @@ permissions:
   contents: read
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    # Pre-hosting only: in jenkinsci, cd.yaml is the single publisher of the same version tag
+    if: github.ref == 'refs/heads/main' && github.repository_owner != 'jenkinsci'
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and its tag
