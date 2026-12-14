@@ -485,6 +485,7 @@ public class DiscoveryManagementLink extends ManagementLink {
     }
 
     /** "true" or "false": polled by the page while a scan runs, instead of re-rendering the whole inventory. */
+    // lgtm[jenkins/csrf] read-only poll: changes nothing, administrators only
     public HttpResponse doRunning() {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
         return HttpResponses.text(String.valueOf(isAnyRunning()));
