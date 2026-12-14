@@ -495,8 +495,13 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
 
     @Extension
     public static class DescriptorImpl extends Descriptor<DiscoverySource> {
+        @org.kohsuke.stapler.verb.POST
         public ListBoxModel doFillTypeItems() {
             ListBoxModel m = new ListBoxModel();
+            // which provider plugins are installed is system configuration
+            if (!jenkins.model.Jenkins.get().hasPermission(jenkins.model.Jenkins.SYSTEM_READ)) {
+                return m;
+            }
             m.add("(choose a provider)", "");
             for (String type : ProviderRegistry.knownTypes()) {
                 String problem = ProviderRegistry.availability(type);
@@ -509,8 +514,13 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
         }
 
         /** Gerrit discovery goes through HTTP (REST API and Git over HTTPS): only username + password fits. */
+        @org.kohsuke.stapler.verb.POST
         public ListBoxModel doFillCredentialsIdItems(
                 @QueryParameter String type, @QueryParameter String url, @QueryParameter String credentialsId) {
+            // before any adapter lookup: the answer must not depend on which provider plugins are installed
+            if (!jenkins.model.Jenkins.get().hasPermission(jenkins.model.Jenkins.ADMINISTER)) {
+                return new StandardListBoxModel().includeCurrentValue(credentialsId);
+            }
             // hosted providers and Gerrit read over HTTPS with a token or password: SSH keys are for checkout only
             io.jenkins.plugins.rjd.scm.ProviderAdapter adapter =
                     type == null ? null : io.jenkins.plugins.rjd.scm.ProviderAdapter.forType(type);
@@ -531,6 +541,7 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
         }
 
         /** Filtered by the host jobs check out from: the checkout template's when set, else the discovery URL. */
+        @org.kohsuke.stapler.verb.POST
         public ListBoxModel doFillCheckoutCredentialsIdItems(
                 @QueryParameter String type,
                 @QueryParameter String url,
@@ -559,6 +570,7 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
                     CredentialsMatchers.always());
         }
 
+        @org.kohsuke.stapler.verb.POST
         public FormValidation doCheckCredentialsId(
                 @QueryParameter String type, @QueryParameter String url, @QueryParameter String value) {
             if (!jenkins.model.Jenkins.get().hasPermission(jenkins.model.Jenkins.ADMINISTER)) {
@@ -600,7 +612,12 @@ public class DiscoverySource extends AbstractDescribableImpl<DiscoverySource> {
                     .includeCurrentValue(current);
         }
 
+        @org.kohsuke.stapler.verb.POST
         public FormValidation doCheckType(@QueryParameter String value) {
+            // which provider plugins are installed is system configuration
+            if (!jenkins.model.Jenkins.get().hasPermission(jenkins.model.Jenkins.SYSTEM_READ)) {
+                return FormValidation.ok();
+            }
             if (Util.fixEmptyAndTrim(value) == null) {
                 return FormValidation.ok();
             }

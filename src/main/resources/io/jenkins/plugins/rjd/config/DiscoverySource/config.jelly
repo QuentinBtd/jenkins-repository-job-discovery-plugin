@@ -3,7 +3,7 @@
   <f:entry field="name" title="Name"><f:textbox/></f:entry>
   <!-- Fields wrapped in .rjd-for are shown only for the providers listed in data-providers. -->
   <st:adjunct includes="io.jenkins.plugins.rjd.config.DiscoverySource.providers"/>
-  <f:entry field="type" title="Provider"><f:select clazz="rjd-source-type"/></f:entry>
+  <f:entry field="type" title="Provider"><f:select clazz="rjd-source-type" checkMethod="post"/></f:entry>
   <f:entry field="enabled" title="Enabled"><f:checkbox default="true"/></f:entry>
   <div class="rjd-for" data-providers="gerrit,github,gitlab,bitbucket,gitea">
     <f:entry field="url" title="Server URL" description="Gerrit: web base URL, e.g. https://gerrit.example.com. GitHub: API URL, empty for github.com (Enterprise: https://ghe.example.com/api/v3). GitLab: URL of a server configured in the GitLab plugin, empty for gitlab.com. Bitbucket: URL of a configured endpoint, empty for Bitbucket Cloud. Gitea: URL of a configured Gitea server."><f:textbox/></f:entry>
@@ -15,7 +15,7 @@
     <f:entry field="group" title="Group"><f:textbox/></f:entry>
   </div>
   <f:entry field="credentialsId" title="Discovery credentials" description="Used to list repositories and read the manifests.">
-    <c:select/>
+    <c:select checkMethod="post"/>
   </f:entry>
   <div class="rjd-for" data-providers="gerrit">
     <f:validateButton title="Test connection" progress="Testing…" method="testConnection" with="type,url,credentialsId"/>

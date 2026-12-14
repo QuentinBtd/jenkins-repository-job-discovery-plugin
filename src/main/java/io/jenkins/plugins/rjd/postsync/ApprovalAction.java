@@ -11,6 +11,8 @@ import java.util.List;
  * valid one sharing its item.
  */
 public final class ApprovalAction extends InvisibleAction implements Queue.QueueAction {
+    // not a credential: an identifier that tells queue items apart (see PostSyncService)
+    @SuppressWarnings("lgtm[jenkins/plaintext-storage]")
     private final String key;
 
     public ApprovalAction(String key) {

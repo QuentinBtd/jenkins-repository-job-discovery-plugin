@@ -313,6 +313,64 @@ class ConfigFormTest {
     }
 
     @Test
+    void providerAvailabilityIsHiddenWithoutSystemRead(JenkinsRule j) {
+        DiscoverySource.DescriptorImpl d = j.jenkins.getDescriptorByType(DiscoverySource.DescriptorImpl.class);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(new org.jvnet.hudson.test.MockAuthorizationStrategy()
+                .grant(jenkins.model.Jenkins.READ)
+                .everywhere()
+                .to("reader")
+                .grant(jenkins.model.Jenkins.READ, jenkins.model.Jenkins.SYSTEM_READ)
+                .everywhere()
+                .to("system-reader"));
+        // a system reader sees the providers, but credentials stay reserved for administrators
+        try (hudson.security.ACLContext ignored = hudson.security.ACL.as2(
+                hudson.model.User.getOrCreateByIdOrFullName("system-reader").impersonate2())) {
+            assertTrue(d.doFillTypeItems().size() > 1);
+            assertEquals(hudson.util.FormValidation.Kind.WARNING, d.doCheckType("no-such-provider").kind);
+            assertEquals(
+                    List.of("current"),
+                    d.doFillCredentialsIdItems("bitbucket", "", "current").stream()
+                            .map(o -> o.value)
+                            .toList());
+        }
+        try (hudson.security.ACLContext ignored = hudson.security.ACL.as2(
+                hudson.model.User.getOrCreateByIdOrFullName("reader").impersonate2())) {
+            assertTrue(d.doFillTypeItems().isEmpty());
+            assertEquals(
+                    List.of("current"),
+                    d.doFillCredentialsIdItems("bitbucket", "", "current").stream()
+                            .map(o -> o.value)
+                            .toList());
+            assertEquals(hudson.util.FormValidation.Kind.OK, d.doCheckType("no-such-provider").kind);
+        }
+        assertEquals(hudson.util.FormValidation.Kind.WARNING, d.doCheckType("no-such-provider").kind);
+    }
+
+    @Test
+    void formEndpointsRejectGet(JenkinsRule j) throws Exception {
+        JenkinsRule.WebClient wc = j.createWebClient();
+        wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+        for (String endpoint : List.of(
+                "fillTypeItems",
+                "fillCredentialsIdItems",
+                "fillCheckoutCredentialsIdItems",
+                "checkCredentialsId",
+                "checkType")) {
+            java.net.URL url = new java.net.URL(
+                    j.getURL(), "descriptorByName/" + DiscoverySource.class.getName() + "/" + endpoint);
+            // @POST answers 404 to other verbs; the POST proves the 404 is not a misspelt endpoint
+            assertEquals(404, wc.getPage(url).getWebResponse().getStatusCode(), endpoint);
+            assertEquals(
+                    200,
+                    wc.getPage(wc.addCrumb(new org.htmlunit.WebRequest(url, org.htmlunit.HttpMethod.POST)))
+                            .getWebResponse()
+                            .getStatusCode(),
+                    endpoint);
+        }
+    }
+
+    @Test
     void providersAreListedByNameAlphabetically(JenkinsRule j) {
         DiscoverySource.DescriptorImpl d = j.jenkins.getDescriptorByType(DiscoverySource.DescriptorImpl.class);
         List<String> labels = d.doFillTypeItems().stream().map(o -> o.name).toList();
