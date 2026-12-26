@@ -13,12 +13,6 @@
     {
       "matchManagers": ["github-actions"],
       "pinDigests": true
-    },
-    {
-      // Released almost daily: one update a week is enough
-      "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
-      "schedule": ["* * * * 1"],
-      "updateNotScheduled": false
     }
   ]
 }

@@ -1,7 +1,7 @@
 name: Renovate
 on:
   schedule:
-    - cron: "17 4 * * *"
+    - cron: "17 4 * * 1" # every Monday
   workflow_dispatch:
 permissions: {} # everything goes through RENOVATE_TOKEN
 concurrency: renovate
