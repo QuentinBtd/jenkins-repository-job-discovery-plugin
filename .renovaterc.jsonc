@@ -5,7 +5,7 @@
   "pre-commit": { "enabled": true },
   "packageRules": [
     {
-      "description": "Jenkins core baseline and BOM line are chosen deliberately; see docs/development.md",
+      // Jenkins core baseline and BOM line are chosen deliberately; see docs/development.md
       "matchPackageNames": ["org.jenkins-ci.main:jenkins-core", "io.jenkins.tools.bom:bom-2.555.x"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false

@@ -26,5 +26,7 @@ Tests (JUnit 5, Jenkins Test Harness, local Git fixtures, no network):
 | `DiscoveryIntegrationTest` | dry run, native folders/jobs, lightweight runs, Unicode names, post-sync bootstrap and takeover, events, orphans, fail-safe, adoption, drift, conflicts |
 | `OperationsTest` | JCasC round-trip, absent providers, disabled plugin, symlinks, permissions/POST/CSRF, retries, interruption recovery, overlapping scans, parameter conversion, Hidden Parameter migration, secret redaction |
 
-Renovate (`renovate.json`) updates Maven, GitHub Actions, mise and pre-commit hooks; the Jenkins baseline/BOM line
-is bumped deliberately.
+Renovate (`.renovaterc.jsonc`) updates Maven, GitHub Actions, mise and pre-commit hooks; the Jenkins baseline/BOM line
+is bumped deliberately. It runs every Monday from `.github/workflows/renovate.yml` and needs a `RENOVATE_TOKEN` repository
+secret: a fine-grained token for this repository with read/write on Commit statuses, Contents, Issues, Pull
+requests and Workflows, and read on Dependabot alerts (plus the organization's Members when an organization owns it).
