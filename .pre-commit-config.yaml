@@ -21,6 +21,13 @@ repos:
         files: ^examples/repository/\.jenkins/pipelines/.*/config\.yaml$
         args: [--schemafile, schemas/local-config-v1.schema.json]
       - id: check-github-workflows
+      - id: check-renovate
+        files: ^\.renovaterc\.jsonc$
+        types: [text]
+        # shortcut: JSON5 allows comments but also syntax Renovate rejects (single quotes, bare keys), use
+        # renovate-config-validator (installs all of Renovate) if such a mistake ever gets through
+        args: [--force-filetype, json5]
+        additional_dependencies: [json5==0.17.3]
   - repo: local
     hooks:
       - id: spotless
