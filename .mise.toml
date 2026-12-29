@@ -1,7 +1,7 @@
 [tools]
 java = "temurin-25.0.5.1+2.0.LTS"
 maven = "3.9.16"
-prek = "0.5.11"
+prek = "0.6.2"
 
 [tasks.build]
 description = "Build the HPI (tests and static checks included)"
